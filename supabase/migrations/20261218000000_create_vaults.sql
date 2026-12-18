@@ -44,7 +44,8 @@ begin
   end if;
 
   if new_revision is null then
-    raise exception 'revision_conflict' using errcode = '40001';
+    -- PTxyz SQLSTATEs make PostgREST respond with HTTP status xyz.
+    raise exception 'revision_conflict' using errcode = 'PT409';
   end if;
   return new_revision;
 end;

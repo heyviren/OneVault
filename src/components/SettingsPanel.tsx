@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
 import type { VaultData } from '../lib/types';
-import { changeMasterPassword, isVaultFile, openVaultFile, sealVault, type Session } from '../lib/vault';
+import { isVaultFile, newSession, openVaultFile, sealVault, type Session } from '../lib/vault';
 import { downloadJson } from '../lib/download';
 import { StrengthMeter } from './StrengthMeter';
 import { useToast } from './Toast';
@@ -9,11 +9,11 @@ interface Props {
   data: VaultData;
   session: Session;
   onChange: (d: VaultData) => void;
-  onSessionChange: (s: Session) => void;
-  onDeleted: () => void;
+  onChangePassword: (s: Session, newPassword: string) => Promise<void>;
+  onDeleteAccount: () => Promise<void>;
 }
 
-export function SettingsPanel({ data, session, onChange, onSessionChange, onDeleted }: Props) {
+export function SettingsPanel({ data, session, onChange, onChangePassword, onDeleteAccount }: Props) {
   const toast = useToast();
   const setSetting = (k: keyof VaultData['settings'], v: number) => onChange({ ...data, settings: { ...data.settings, [k]: v } });
 
@@ -35,7 +35,7 @@ export function SettingsPanel({ data, session, onChange, onSessionChange, onDele
       await openVaultFile(await sealVault(session, data), current).catch(() => {
         throw new Error('Current password is incorrect.');
       });
-      onSessionChange(await changeMasterPassword(next, data));
+      await onChangePassword(await newSession(next), next);
       setCurrent(''); setNext(''); setConfirm('');
       toast.show('Master password changed');
     } catch (err) {
@@ -68,7 +68,7 @@ export function SettingsPanel({ data, session, onChange, onSessionChange, onDele
         throw new Error('Incorrect password for that backup.');
       });
       const existing = new Set(data.entries.map((x) => x.id));
-      const incoming = opened.data.entries.filter((x) => !existing.has(x.id));
+      const incoming = opened.data.entries.filter((x) => !existing.has(x.id) && !data.deleted[x.id]);
       onChange({ ...data, entries: [...data.entries, ...incoming] });
       toast.show(`Imported ${incoming.length} item${incoming.length === 1 ? '' : 's'}`);
       setPendingImport(null);
@@ -80,6 +80,7 @@ export function SettingsPanel({ data, session, onChange, onSessionChange, onDele
 
   // --- danger zone
   const [deleteText, setDeleteText] = useState('');
+  const [deleting, setDeleting] = useState(false);
 
   return (
     <div className="page__inner">
@@ -121,7 +122,7 @@ export function SettingsPanel({ data, session, onChange, onSessionChange, onDele
 
       <section className="panel stack">
         <h2>Backup</h2>
-        <p className="muted">Backups stay encrypted with your master password. Keep one somewhere safe — clearing browser data erases the vault.</p>
+        <p className="muted">Your vault syncs automatically. Backups are an extra, offline copy — still encrypted with your master password.</p>
         <div className="row-inline">
           <button className="btn" onClick={exportBackup}>Download encrypted backup</button>
           <button className="btn" onClick={() => fileInput.current?.click()}>Import from backup…</button>
@@ -144,14 +145,18 @@ export function SettingsPanel({ data, session, onChange, onSessionChange, onDele
       </section>
 
       <section className="panel stack panel--danger">
-        <h2>Delete vault</h2>
-        <p className="muted">Permanently erase this vault from this browser. This cannot be undone.</p>
+        <h2>Delete account</h2>
+        <p className="muted">Permanently delete your OneVault account and every item in your vault, on all devices. This cannot be undone.</p>
         <label className="field"><span>Type <strong>DELETE</strong> to confirm</span>
           <input value={deleteText} onChange={(e) => setDeleteText(e.target.value)} />
         </label>
         <div>
-          <button className="btn btn--danger" disabled={deleteText !== 'DELETE'} onClick={() => onDeleted}>
-            Delete vault
+          <button className="btn btn--danger" disabled={deleteText !== 'DELETE' || deleting}
+            onClick={async () => {
+              setDeleting(true);
+              try { await onDeleteAccount(); } catch (err) { toast.show(err instanceof Error ? err.message : 'Delete failed'); setDeleting(false); }
+            }}>
+            {deleting ? 'Deleting…' : 'Delete account'}
           </button>
         </div>
       </section>

@@ -39,6 +39,8 @@ export interface VaultSettings {
 export interface VaultData {
   entries: Entry[];
   settings: VaultSettings;
+  /** Tombstones: entry id -> deletion time, so deletions survive multi-device merges. */
+  deleted: Record<string, number>;
 }
 
 export const DEFAULT_SETTINGS: VaultSettings = { autoLockMinutes: 5, clipboardClearSeconds: 30 };

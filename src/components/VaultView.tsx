@@ -2,13 +2,14 @@ import { useMemo, useState } from 'react';
 import type { Entry, EntryType, VaultData } from '../lib/types';
 import { emptyEntry } from '../lib/types';
 import type { Session } from '../lib/vault';
+import type { SyncStatus } from '../App';
 import { analyzeHealth, hostOf } from '../lib/health';
 import { EntryDetail } from './EntryDetail';
 import { EntryEditor } from './EntryEditor';
 import { GeneratorPanel } from './GeneratorPanel';
 import { SettingsPanel } from './SettingsPanel';
 import { TYPE_META } from './typeMeta';
-import { Card, Dice, Gear, Grid, Key, Lock, Logo, Note, Plus, Search, Shield, Star, Warn } from './Icons';
+import { Card, Dice, Gear, Grid, Key, Lock, LogOut, Logo, Note, Plus, Search, Shield, Star, Warn } from './Icons';
 
 type Filter = 'all' | 'favorites' | EntryType | 'weak' | 'reused';
 type Page = 'vault' | 'generator' | 'settings';
@@ -16,13 +17,18 @@ type Page = 'vault' | 'generator' | 'settings';
 interface Props {
   data: VaultData;
   session: Session;
+  email: string;
+  status: SyncStatus;
   onChange: (d: VaultData) => void;
   onLock: () => void;
-  onSessionChange: (s: Session) => void;
-  onDeleted: () => void;
+  onSignOut: () => void;
+  onChangePassword: (s: Session, newPassword: string) => Promise<void>;
+  onDeleteAccount: () => Promise<void>;
 }
 
-export function VaultView({ data, session, onChange, onLock, onSessionChange, onDeleted }: Props) {
+const STATUS_LABEL: Record<SyncStatus, string> = { synced: 'Synced', saving: 'Saving…', offline: 'Offline · will retry' };
+
+export function VaultView({ data, session, email, status, onChange, onLock, onSignOut, onChangePassword, onDeleteAccount }: Props) {
   const [page, setPage] = useState<Page>('vault');
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
@@ -75,7 +81,7 @@ export function VaultView({ data, session, onChange, onLock, onSessionChange, on
   };
 
   const remove = (id: string) => {
-    onChange({ ...data, entries: data.entries.filter((e) => e.id !== id) });
+    onChange({ ...data, entries: data.entries.filter((e) => e.id !== id), deleted: { ...data.deleted, [id]: Date.now() } });
     setSelectedId(null);
     setDraft(null);
   };
@@ -123,13 +129,20 @@ export function VaultView({ data, session, onChange, onLock, onSessionChange, on
           <button className={`nav__item ${page === 'generator' ? 'active' : ''}`} onClick={() => go('generator')}><Dice /> <span>Generator</span></button>
           <button className={`nav__item ${page === 'settings' ? 'active' : ''}`} onClick={() => go('settings')}><Gear /> <span>Settings</span></button>
         </nav>
-        <button className="btn btn--ghost sidebar__lock" onClick={onLock}><Lock /> Lock vault</button>
+        <div className="sidebar__footer">
+          <div className={`sync sync--${status}`} title={email}>
+            <span className="sync__dot" />
+            <span className="sync__text"><span>{STATUS_LABEL[status]}</span><span className="sync__email">{email}</span></span>
+          </div>
+          <button className="btn btn--ghost sidebar__lock" onClick={onLock}><Lock /> Lock</button>
+          <button className="btn btn--ghost sidebar__lock" onClick={onSignOut}><LogOut /> Sign out</button>
+        </div>
       </aside>
 
       {page === 'generator' && <section className="page"><GeneratorPanel clipboardClearSeconds={data.settings.clipboardClearSeconds} /></section>}
       {page === 'settings' && (
         <section className="page">
-          <SettingsPanel data={data} session={session} onChange={onChange} onSessionChange={onSessionChange} onDeleted={onDeleted} />
+          <SettingsPanel data={data} session={session} onChange={onChange} onChangePassword={onChangePassword} onDeleteAccount={onDeleteAccount} />
         </section>
       )}
 

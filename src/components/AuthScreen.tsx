@@ -1,27 +1,52 @@
-import { useRef, useState, type FormEvent } from 'react';
-import { createVault, isVaultFile, loadVaultFile, openVaultFile, saveVault, type Session, type VaultFile } from '../lib/vault';
-import type { VaultData } from '../lib/types';
+import { useEffect, useState, type FormEvent } from 'react';
+import type { Unlocked } from '../App';
+import { cloudConfigured, currentEmail, fetchVault, pushVault, signIn, signOut, signUp } from '../lib/cloud';
+import { emptyVault, newSession, openVaultFile, sealVault } from '../lib/vault';
 import { StrengthMeter } from './StrengthMeter';
 import { Eye, EyeOff, Lock, Logo } from './Icons';
 
 interface Props {
-  hasExisting: boolean;
-  onUnlocked: (s: Session, d: VaultData) => void;
+  message: string;
+  onUnlocked: (u: Unlocked) => void;
 }
 
 const MIN_LENGTH = 10;
 
-export function AuthScreen({ hasExisting, onUnlocked }: Props) {
-  const [mode, setMode] = useState<'unlock' | 'create' | 'restore'>(hasExisting ? 'unlock' : 'create');
+/** After authenticating, load the user's vault, or create an empty one on first sign-in. */
+async function loadOrCreateVault(email: string, password: string): Promise<Unlocked> {
+  const remote = await fetchVault();
+  if (remote) {
+    const { session, data } = await openVaultFile(remote.file, password).catch(() => {
+      throw new Error('Signed in, but the vault could not be decrypted with this password.');
+    });
+    return { session, data, revision: remote.revision, email };
+  }
+  const session = await newSession(password);
+  const data = emptyVault();
+  const revision = await pushVault(await sealVault(session, data), 0);
+  return { session, data, revision, email };
+}
+
+export function AuthScreen({ message, onUnlocked }: Props) {
+  const [mode, setMode] = useState<'signin' | 'signup' | 'confirm'>('signin');
+  const [knownEmail, setKnownEmail] = useState<string | null>(null);
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [backup, setBackup] = useState<VaultFile | null>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
 
-  const reset = (m: typeof mode) => {
+  useEffect(() => {
+    currentEmail().then((e) => {
+      if (e) {
+        setKnownEmail(e);
+        setEmail(e);
+      }
+    });
+  }, []);
+
+  const switchMode = (m: typeof mode) => {
     setMode(m);
     setPassword('');
     setConfirm('');
@@ -31,28 +56,22 @@ export function AuthScreen({ hasExisting, onUnlocked }: Props) {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
-    if (mode === 'create') {
+    if (mode === 'signup') {
       if (password.length < MIN_LENGTH) return setError(`Use at least ${MIN_LENGTH} characters.`);
       if (password !== confirm) return setError('Passwords do not match.');
     }
     setBusy(true);
     try {
-      if (mode === 'create') {
-        const { session, data } = await createVault(password);
-        onUnlocked(session, data);
-      } else {
-        const file = mode === 'restore' ? backup : loadVaultFile();
-        if (!file) throw new Error('No vault found.');
-        let opened;
-        try {
-          opened = await openVaultFile(file, password);
-        } catch {
-          setError('Incorrect master password.');
+      if (mode === 'signup') {
+        const { needsConfirmation } = await signUp(email, password);
+        if (needsConfirmation) {
+          switchMode('confirm');
           return;
         }
-        if (mode === 'restore') await saveVault(opened.session, opened.data);
-        onUnlocked(opened.session, opened.data);
+      } else {
+        await signIn(email, password);
       }
+      onUnlocked(await loadOrCreateVault(email.trim(), password));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong.');
     } finally {
@@ -62,27 +81,27 @@ export function AuthScreen({ hasExisting, onUnlocked }: Props) {
     }
   };
 
-  const pickBackup = async (file: File | undefined) => {
-    if (!file) return;
-    try {
-      const parsed = JSON.parse(await file.text());
-      if (!isVaultFile(parsed)) throw new Error();
-      if (hasExisting && !confirm_('Restoring a backup replaces the vault stored in this browser. Continue?')) return;
-      setBackup(parsed);
-      reset('restore');
-    } catch {
-      setError('That file is not a OneVault backup.');
-    } finally {
-      if (fileInput.current) fileInput.current.value = '';
-    }
+  const forget = async () => {
+    await signOut();
+    setKnownEmail(null);
+    setEmail('');
   };
 
-  const title = { unlock: 'Welcome back', create: 'Create your vault', restore: 'Restore backup' }[mode];
-  const subtitle = {
-    unlock: 'Enter your master password to unlock OneVault.',
-    create: 'Choose a master password. It encrypts everything and is never stored or sent anywhere.',
-    restore: 'Enter the master password that was used when this backup was made.',
-  }[mode];
+  if (!cloudConfigured) {
+    return (
+      <main className="auth">
+        <div className="auth__card">
+          <h1>Setup needed</h1>
+          <p className="muted">
+            Set <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_PUBLISHABLE_KEY</code> (see <code>.env.example</code>).
+          </p>
+        </div>
+      </main>
+    );
+  }
+
+  const unlockMode = mode === 'signin' && knownEmail;
+  const title = mode === 'confirm' ? 'Check your email' : mode === 'signup' ? 'Create your vault' : unlockMode ? 'Unlock your vault' : 'Welcome back';
 
   return (
     <main className="auth">
@@ -92,58 +111,82 @@ export function AuthScreen({ hasExisting, onUnlocked }: Props) {
           <span>OneVault</span>
         </div>
         <h1>{title}</h1>
-        <p className="muted">{subtitle}</p>
 
-        <form onSubmit={submit} className="stack">
-          <label className="field">
-            <span>Master password</span>
-            <div className="input-group">
-              <input
-                type={show ? 'text' : 'password'}
-                autoFocus
-                autoComplete={mode === 'create' ? 'new-password' : 'current-password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
-              <button type="button" className="icon-btn" onClick={() => setShow(!show)} aria-label={show ? 'Hide password' : 'Show password'}>
-                {show ? <EyeOff /> : <Eye />}
-              </button>
-            </div>
-          </label>
-          {mode === 'create' && (
-            <>
-              <StrengthMeter password={password} />
+        {mode === 'confirm' ? (
+          <>
+            <p className="muted">
+              We sent a confirmation link to <strong>{email}</strong>. Open it, then come back here and sign in with your master password.
+            </p>
+            <button className="btn btn--primary btn--block" onClick={() => switchMode('signin')}>Go to sign in</button>
+          </>
+        ) : (
+          <>
+            <p className="muted">
+              {mode === 'signup'
+                ? 'Your master password encrypts everything on this device before it is synced. It is never sent to our servers.'
+                : unlockMode
+                  ? 'Enter your master password to unlock.'
+                  : 'Sign in with your email and master password.'}
+            </p>
+            {message && <p className="notice">{message}</p>}
+
+            <form onSubmit={submit} className="stack">
+              {unlockMode ? (
+                <div className="account-chip">
+                  <span>{knownEmail}</span>
+                  <button type="button" className="link" onClick={forget}>Not you?</button>
+                </div>
+              ) : (
+                <label className="field">
+                  <span>Email</span>
+                  <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
+                </label>
+              )}
               <label className="field">
-                <span>Confirm master password</span>
-                <input type={show ? 'text' : 'password'} autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
+                <span>Master password</span>
+                <div className="input-group">
+                  <input
+                    type={show ? 'text' : 'password'}
+                    autoFocus={!!unlockMode}
+                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                  />
+                  <button type="button" className="icon-btn" onClick={() => setShow(!show)} aria-label={show ? 'Hide password' : 'Show password'}>
+                    {show ? <EyeOff /> : <Eye />}
+                  </button>
+                </div>
               </label>
-              <p className="notice">
-                There is no password reset. If you forget your master password, your vault cannot be recovered.
-              </p>
-            </>
-          )}
-          {error && <p className="error" role="alert">{error}</p>}
-          <button className="btn btn--primary btn--block" disabled={busy}>
-            <Lock /> {busy ? 'Working…' : mode === 'create' ? 'Create vault' : 'Unlock'}
-          </button>
-        </form>
+              {mode === 'signup' && (
+                <>
+                  <StrengthMeter password={password} />
+                  <label className="field">
+                    <span>Confirm master password</span>
+                    <input type={show ? 'text' : 'password'} autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
+                  </label>
+                  <p className="notice">There is no password reset. If you forget your master password, your vault cannot be recovered.</p>
+                </>
+              )}
+              {error && <p className="error" role="alert">{error}</p>}
+              <button className="btn btn--primary btn--block" disabled={busy}>
+                <Lock /> {busy ? 'Working…' : mode === 'signup' ? 'Create account' : 'Unlock'}
+              </button>
+            </form>
 
-        <div className="auth__links">
-          {mode === 'restore' && (
-            <button className="link" onClick={() => reset(hasExisting ? 'unlock' : 'create')}>Cancel restore</button>
-          )}
-          {mode !== 'restore' && (
-            <button className="link" onClick={() => fileInput.current?.click()}>Restore from a backup file</button>
-          )}
-          <input ref={fileInput} type="file" accept="application/json,.json" hidden onChange={(e) => pickBackup(e.target.files?.[0])} />
-        </div>
+            <div className="auth__links">
+              {mode === 'signin' ? (
+                <span className="muted">New here? <button className="link" onClick={() => { forget(); switchMode('signup'); }}>Create an account</button></span>
+              ) : (
+                <span className="muted">Have an account? <button className="link" onClick={() => switchMode('signin')}>Sign in</button></span>
+              )}
+            </div>
+          </>
+        )}
       </div>
       <p className="auth__footer muted">
-        End-to-end encrypted with AES-256-GCM · keys derived with PBKDF2 (600k rounds) · data stays in this browser
+        End-to-end encrypted with AES-256-GCM · synced with Supabase · the server only ever stores ciphertext
       </p>
     </main>
   );
 }
-
-const confirm_ = (msg: string) => window.confirm(msg);

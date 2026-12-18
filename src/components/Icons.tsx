@@ -36,3 +36,4 @@ export const Trash = (p: P) => <svg {...base(p)}><path d="M3 6h18M8 6V4a1 1 0 0 
 export const Back = (p: P) => <svg {...base(p)}><path d="M15 18l-6-6 6-6" /></svg>;
 export const Refresh = (p: P) => <svg {...base(p)}><path d="M21 12a9 9 0 1 1-2.6-6.4M21 3v6h-6" /></svg>;
 export const Warn = (p: P) => <svg {...base(p)}><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /><path d="M12 9v4M12 17h.01" /></svg>;
+export const LogOut = (p: P) => <svg {...base(p)}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg>;

@@ -1,0 +1,24 @@
+import type { Entry, VaultData } from './types';
+
+/**
+ * Merge two copies of a vault edited on different devices.
+ * Per entry, the most recently updated version wins; a deletion wins over any edit made before it.
+ * Settings come from `local` (the device the user is looking at).
+ */
+export function mergeVaults(local: VaultData, remote: VaultData): VaultData {
+  const deleted: Record<string, number> = { ...remote.deleted };
+  for (const [id, t] of Object.entries(local.deleted)) deleted[id] = Math.max(t, deleted[id] ?? 0);
+
+  const byId = new Map<string, Entry>();
+  for (const e of [...remote.entries, ...local.entries]) {
+    const prev = byId.get(e.id);
+    if (!prev || e.updatedAt >= prev.updatedAt) byId.set(e.id, e);
+  }
+  const entries = [...byId.values()].filter((e) => !(deleted[e.id] >= e.updatedAt));
+
+  // Drop tombstones older than 90 days to keep the vault small.
+  const cutoff = Date.now() - 90 * 86_400_000;
+  for (const id of Object.keys(deleted)) if (deleted[id] < cutoff) delete deleted[id];
+
+  return { entries, settings: local.settings, deleted };
+}

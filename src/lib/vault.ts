@@ -1,8 +1,7 @@
 import { decryptJson, deriveKey, encryptJson, newKdfParams, type EncryptedPayload, type KdfParams } from './crypto';
 import { DEFAULT_SETTINGS, type VaultData } from './types';
 
-const STORAGE_KEY = 'onevault:v1';
-
+/** Portable encrypted vault: what is stored in Supabase and in backup files. */
 export interface VaultFile {
   format: 'onevault';
   version: 1;
@@ -10,6 +9,7 @@ export interface VaultFile {
   payload: EncryptedPayload;
 }
 
+/** The in-memory unlocked key. Never persisted. */
 export interface Session {
   key: CryptoKey;
   kdf: KdfParams;
@@ -20,53 +20,34 @@ export function isVaultFile(x: unknown): x is VaultFile {
   return !!v && v.format === 'onevault' && v.version === 1 && !!v.kdf?.salt && !!v.payload?.iv && !!v.payload?.data;
 }
 
-export function loadVaultFile(): VaultFile | null {
-  const raw = localStorage.getItem(STORAGE_KEY);
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw);
-    return isVaultFile(parsed) ? parsed : null;
-  } catch {
-    return null;
-  }
+export function emptyVault(): VaultData {
+  return { entries: [], settings: { ...DEFAULT_SETTINGS }, deleted: {} };
 }
 
-export function hasVault(): boolean {
-  return loadVaultFile() !== null;
+export async function newSession(password: string): Promise<Session> {
+  const kdf = newKdfParams();
+  return { key: await deriveKey(password, kdf), kdf };
 }
 
 export async function sealVault(session: Session, data: VaultData): Promise<VaultFile> {
   return { format: 'onevault', version: 1, kdf: session.kdf, payload: await encryptJson(session.key, data) };
 }
 
-export async function saveVault(session: Session, data: VaultData): Promise<void> {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(await sealVault(session, data)));
-}
-
-export async function createVault(password: string): Promise<{ session: Session; data: VaultData }> {
-  const kdf = newKdfParams();
-  const session = { key: await deriveKey(password, kdf), kdf };
-  const data: VaultData = { entries: [], settings: { ...DEFAULT_SETTINGS } };
-  await saveVault(session, data);
-  return { session, data };
+/** Decrypt with an existing key; throws if the key doesn't match. */
+export async function openWithSession(session: Session, file: VaultFile): Promise<VaultData> {
+  return normalize(await decryptJson<VaultData>(session.key, file.payload));
 }
 
 /** Throws if the password is wrong (AES-GCM authentication fails). */
 export async function openVaultFile(file: VaultFile, password: string): Promise<{ session: Session; data: VaultData }> {
-  const key = await deriveKey(password, file.kdf);
-  const data = await decryptJson<VaultData>(key, file.payload);
-  data.settings = { ...DEFAULT_SETTINGS, ...data.settings };
-  data.entries ??= [];
-  return { session: { key, kdf: file.kdf }, data };
+  const session = { key: await deriveKey(password, file.kdf), kdf: file.kdf };
+  return { session, data: await openWithSession(session, file) };
 }
 
-export async function changeMasterPassword(newPassword: string, data: VaultData): Promise<Session> {
-  const kdf = newKdfParams();
-  const session = { key: await deriveKey(newPassword, kdf), kdf };
-  await saveVault(session, data);
-  return session;
-}
-
-export function deleteVault(): void {
-  localStorage.removeItem(STORAGE_KEY);
+function normalize(data: VaultData): VaultData {
+  return {
+    entries: data.entries ?? [],
+    settings: { ...DEFAULT_SETTINGS, ...data.settings },
+    deleted: data.deleted ?? {},
+  };
 }

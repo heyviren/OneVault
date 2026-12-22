@@ -1,6 +1,6 @@
 import { useRef, useState, type ClipboardEvent, type FormEvent } from 'react';
 import type { Cloud } from '../lib/cloud';
-import { addImage, MAX_IMAGES } from '../lib/images';
+import { addFile, addImage, MAX_IMAGES } from '../lib/images';
 import { cardBrand, isValidCardNumber } from '../lib/cards';
 import { parseTags } from '../lib/entries';
 import { parseTotp } from '../lib/totp';
@@ -9,18 +9,19 @@ import { DEFAULT_GENERATOR, generatePassword } from '../lib/password';
 import { Images } from './Images';
 import { StrengthMeter } from './StrengthMeter';
 import { TYPE_META } from './typeMeta';
-import { Back, Eye, EyeOff, Photo, Plus, Refresh, Trash } from './Icons';
+import { Back, Eye, EyeOff, File as FileIcon, Photo, Plus, Refresh, Trash } from './Icons';
 
 interface Props {
   cloud: Cloud;
   initial: Entry;
   isNew: boolean;
   knownTags: string[];
+  folders: string[];
   onSave: (e: Entry) => void;
   onCancel: () => void;
 }
 
-export function EntryEditor({ cloud, initial, isNew, knownTags, onSave, onCancel }: Props) {
+export function EntryEditor({ cloud, initial, isNew, knownTags, folders, onSave, onCancel }: Props) {
   const [entry, setEntry] = useState<Entry>(initial);
   const [show, setShow] = useState(isNew);
   const set = (patch: Partial<Entry>) => setEntry((e) => ({ ...e, ...patch }) as Entry);
@@ -29,19 +30,20 @@ export function EntryEditor({ cloud, initial, isNew, knownTags, onSave, onCancel
   const { label } = TYPE_META[entry.type];
 
   const photoInput = useRef<HTMLInputElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
 
-  const addPhotos = async (files: File[]) => {
+  const attach = async (files: File[], add = addImage) => {
     setError('');
-    if (entry.images.length + files.length > MAX_IMAGES) return setError(`An item can hold up to ${MAX_IMAGES} images.`);
+    if (entry.images.length + files.length > MAX_IMAGES) return setError(`An item can hold up to ${MAX_IMAGES} photos and files.`);
     setUploading(true);
     try {
       for (const file of files) {
-        const image = await addImage(cloud, file);
+        const image = await add(cloud, file);
         setEntry((e) => ({ ...e, images: [...e.images, image] }));
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'The image could not be added.');
+      setError(err instanceof Error ? err.message : 'That could not be added.');
     } finally {
       setUploading(false);
     }
@@ -51,7 +53,7 @@ export function EntryEditor({ cloud, initial, isNew, knownTags, onSave, onCancel
     const pictures = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'));
     if (!pictures.length) return;
     e.preventDefault();
-    addPhotos(pictures);
+    attach(pictures);
   };
 
   const setField = (id: string, patch: Partial<CustomField>) =>
@@ -180,6 +182,12 @@ export function EntryEditor({ cloud, initial, isNew, knownTags, onSave, onCancel
               <input type="checkbox" checked={entry.concealed} onChange={(e) => set({ concealed: e.target.checked })} />
               Hide this note until I reveal it
             </label>
+            <label className="check">
+              <input type="checkbox" checked={entry.rich} onChange={(e) => set({ rich: e.target.checked })} />
+              Show Markdown as formatting
+            </label>
+            {text('folder', 'Folder', { list: 'editor-folders', maxLength: 60, autoComplete: 'off' })}
+            <datalist id="editor-folders">{folders.map((f) => <option key={f} value={f} />)}</datalist>
           </>
         )}
 
@@ -187,7 +195,10 @@ export function EntryEditor({ cloud, initial, isNew, knownTags, onSave, onCancel
         <div>
           <button type="button" className="btn" disabled={uploading} onClick={() => photoInput.current?.click()}><Photo /> {uploading ? 'Encrypting…' : 'Add photos'}</button>
           <input ref={photoInput} type="file" accept="image/*" multiple hidden aria-label="Photos"
-            onChange={(e) => { addPhotos([...(e.target.files ?? [])]); e.target.value = ''; }} />
+            onChange={(e) => { attach([...(e.target.files ?? [])]); e.target.value = ''; }} />{' '}
+          <button type="button" className="btn" disabled={uploading} onClick={() => fileInput.current?.click()}><FileIcon /> Attach files</button>
+          <input ref={fileInput} type="file" multiple hidden aria-label="Files"
+            onChange={(e) => { attach([...(e.target.files ?? [])], addFile); e.target.value = ''; }} />
         </div>
 
         {entry.customFields.map((f) => (

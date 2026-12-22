@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { deleteForever, duplicateEntry, parseNoteLines, prepareForSave, searchText, toggleNoteLine } from '../lib/entries';
-import type { Entry, EntryType, VaultData } from '../lib/types';
+import { deleteForever, duplicateEntry, prepareForSave, searchText, toggleNoteLine } from '../lib/entries';
+import { openChecks, parseMarkdownFile, preview } from '../lib/notes';
+import type { Entry, EntryType, NoteEntry, VaultData } from '../lib/types';
 import { emptyEntry } from '../lib/types';
 import type { Session } from '../lib/vault';
 import type { DropKey } from '../lib/dropbox';
@@ -18,17 +19,25 @@ import { EntryDetail } from './EntryDetail';
 import { EntryEditor } from './EntryEditor';
 import { GeneratorPanel } from './GeneratorPanel';
 import { HealthPanel, type HealthFilter } from './HealthPanel';
+import { NoteList } from './NoteList';
+import { NotePage } from './NotePage';
 import { SettingsPanel } from './SettingsPanel';
 import { useToast } from './Toast';
 import { TYPE_META } from './typeMeta';
-import { Calendar, Dice, Gear, Grid, Key, Lock, Logo, Plus, Search, Shield, Spark, Star, Tag, Trash, Users, Warn } from './Icons';
+import { Calendar, Checklist, Dice, File as FileIcon, Folder, Gear, Grid, Key, Lock, Logo, Plus, Search, Shield, Spark, Star, Tag, Trash, Users, Warn } from './Icons';
 
-type Filter = 'all' | 'favorites' | 'trash' | EntryType | HealthFilter | `tag:${string}`;
+type Filter = 'all' | 'favorites' | 'trash' | EntryType | HealthFilter | 'todo' | 'files' | `tag:${string}` | `folder:${string}`;
 type Page = 'vault' | 'calendar' | 'health' | 'assistant' | 'generator' | 'settings';
 type Sort = 'name' | 'updated' | 'created';
 
 const SORTS: Record<Sort, string> = { name: 'Name', updated: 'Recently changed', created: 'Recently added' };
 const SORT_KEY = 'onevault-sort';
+const NOTE_SORT_KEY = 'onevault-sort-notes';
+const savedSort = (key: string, fallback: Sort): Sort => {
+  const saved = localStorage.getItem(key);
+  return saved && Object.hasOwn(SORTS, saved) ? (saved as Sort) : fallback;
+};
+const isNoteFilter = (f: Filter) => f === 'note' || f === 'todo' || f === 'files' || f.startsWith('folder:');
 const HEALTH_TITLES: Record<HealthFilter, string> = {
   weak: 'Weak passwords', reused: 'Reused passwords', old: 'Old passwords', expiring: 'Expiring soon', breached: 'Breached passwords', no2fa: 'Two-factor codes available',
 };
@@ -38,7 +47,7 @@ function subtitle(e: Entry): string {
   switch (e.type) {
     case 'login': return e.username || hostOf(e.url);
     case 'card': return e.number ? `•••• ${e.number.replace(/\s/g, '').slice(-4)}` : e.cardholder;
-    case 'note': return e.concealed ? 'Hidden note' : parseNoteLines(e.notes)[0].text;
+    case 'note': return preview(e);
     case 'identity': return e.fullName || e.documentType;
     case 'bank': return e.bankName || e.accountHolder;
   }
@@ -50,7 +59,7 @@ interface Props {
   session: Session;
   email: string;
   status: SyncStatus;
-  onChange: (d: VaultData) => void;
+  onChange: (d: VaultData, typing?: boolean) => void;
   onLock: () => void;
   onSignOut: () => void;
   onAddUser: () => void;
@@ -71,10 +80,12 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ entry: Entry; isNew: boolean } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [sort, setSort] = useState<Sort>(() => {
-    const saved = localStorage.getItem(SORT_KEY);
-    return saved && saved in SORTS ? (saved as Sort) : 'name';
-  });
+  const [itemSort, setItemSort] = useState(() => savedSort(SORT_KEY, 'name'));
+  const [noteSort, setNoteSort] = useState(() => savedSort(NOTE_SORT_KEY, 'updated'));
+  const inNotes = isNoteFilter(filter);
+  const sort = inNotes ? noteSort : itemSort;
+  const [folderName, setFolderName] = useState<string | null>(null);
+  const importInput = useRef<HTMLInputElement>(null);
   const [breached, setBreached] = useState<Set<string> | null>(null);
   const assistant = useAssistantItems(cloud);
   const overdue = (assistant.items ?? []).filter((i) => isOverdue(i)).length;
@@ -129,6 +140,8 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
     () => [...new Set(data.entries.filter((e) => !e.deletedAt).flatMap((e) => e.tags))].sort((a, b) => a.localeCompare(b)),
     [data.entries],
   );
+  const liveNotes = useMemo(() => data.entries.filter((e): e is NoteEntry => e.type === 'note' && !e.deletedAt), [data.entries]);
+  const folders = useMemo(() => [...new Set(liveNotes.map((n) => n.folder).filter(Boolean))].sort((a, b) => a.localeCompare(b)), [liveNotes]);
   const issues = new Set([...health.weak, ...health.reused, ...health.old, ...health.expiring, ...(breached ?? [])]).size;
 
   const visible = useMemo(() => {
@@ -137,10 +150,13 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
       .filter((e) => {
         if (!!e.deletedAt !== (filter === 'trash')) return false;
         if (filter.startsWith('tag:')) return e.tags.includes(filter.slice(4));
+        if (filter.startsWith('folder:')) return e.type === 'note' && e.folder === filter.slice(7);
         switch (filter) {
           case 'trash': return true;
           case 'all': return true;
           case 'favorites': return e.favorite;
+          case 'todo': return e.type === 'note' && !e.concealed && openChecks(e) > 0;
+          case 'files': return e.type === 'note' && e.images.length > 0;
           case 'weak': return health.weak.has(e.id);
           case 'reused': return health.reused.has(e.id);
           case 'old': return health.old.has(e.id);
@@ -179,9 +195,33 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
 
   /** Change one entry and stamp it, so the change wins when devices merge. */
   const patch = (id: string, change: Partial<Entry>) =>
-    onChange({ ...data, entries: data.entries.map((e) => (e.id === id ? ({ ...e, ...change, updatedAt: Date.now() } as Entry) : e)) });
+    onChange({ ...dataRef.current, entries: dataRef.current.entries.map((e) => (e.id === id ? ({ ...e, ...change, updatedAt: Date.now() } as Entry) : e)) });
+
+  // Notes save themselves while typing, from timers and uploads, so always start from the newest vault.
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const writeNote = (start: NoteEntry, change: (n: NoteEntry) => NoteEntry, { typing = false, leaving = false } = {}) => {
+    const now = dataRef.current;
+    const found = now.entries.find((e) => e.id === start.id);
+    const current = found?.type === 'note' ? found : start;
+    if (current.deletedAt || (!found && Object.hasOwn(now.deleted, start.id))) return;
+    const next = change(current);
+    if (next === current) return;
+    dataRef.current = { ...now, entries: found ? now.entries.map((e) => (e === found ? next : e)) : [...now.entries, next] };
+    onChange(dataRef.current, typing);
+    if (!found && !leaving) {
+      setDraft((d) => (d?.entry.id === start.id ? null : d));
+      setSelectedId(start.id);
+    }
+  };
+
+  const stopSharing = (entry: Entry) => {
+    const ids = entry.shares?.filter((s) => s.createdAt > Date.now() - 31 * 86_400_000).map((s) => s.id) ?? [];
+    if (ids.length) cloud.removeShares(ids).catch(() => toast.show('The share link for this item could not be stopped. Restore the item and stop it there.'));
+  };
 
   const remove = (entry: Entry) => {
+    stopSharing(entry);
     if (entry.deletedAt) onChange(deleteForever(data, [entry.id]));
     else {
       patch(entry.id, { deletedAt: Date.now() });
@@ -211,7 +251,25 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
   const startNew = (type: EntryType) => {
     setMenuOpen(false);
     setPage('vault');
-    setDraft({ entry: emptyEntry(type), isNew: true });
+    const entry = emptyEntry(type);
+    if (entry.type === 'note' && filter.startsWith('folder:')) entry.folder = filter.slice(7);
+    setDraft({ entry, isNew: true });
+  };
+
+  const importNotes = async (files: File[]) => {
+    const added: Entry[] = [];
+    for (const f of files) if (f.size <= 500_000) added.push(parseMarkdownFile(f.name, await f.text()));
+    if (added.length) onChange({ ...dataRef.current, entries: [...dataRef.current.entries, ...added] });
+    const skipped = files.length - added.length;
+    toast.show(`${added.length} ${added.length === 1 ? 'note' : 'notes'} imported${skipped ? `, ${skipped} too big` : ''}`);
+    if (added.length) go('vault', 'note');
+  };
+
+  const renameFolder = (from: string, to: string) => {
+    const now = Date.now();
+    onChange({ ...dataRef.current, entries: dataRef.current.entries.map((e) => (e.type === 'note' && e.folder === from ? { ...e, folder: to, updatedAt: Math.max(now, e.updatedAt + 1) } : e)) });
+    setFolderName(null);
+    setFilter(to ? `folder:${to}` : 'note');
   };
 
   const go = (p: Page, f?: Filter) => {
@@ -219,6 +277,7 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
     if (f) setFilter(f);
     setDraft(null);
     setSelectedId(null);
+    setFolderName(null);
   };
 
   const navItem = (f: Filter, label: string, Icon: typeof Key, count = 0) => (
@@ -238,6 +297,10 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
     </button>
   );
 
+  // Notes open in their own page, which reads and edits in place.
+  const newNote = draft?.isNew && draft.entry.type === 'note' ? draft.entry : null;
+  const note = newNote ?? (!draft && selected?.type === 'note' && !selected.deletedAt ? selected : null);
+
   const showDetail = page === 'vault' && (draft !== null || selected !== null);
 
   return (
@@ -249,6 +312,8 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
           {navItem('favorites', 'Favorites', Star, counts.favorites)}
           <div className="nav__heading">Types</div>
           {TYPES.map((t) => navItem(t, TYPE_META[t].plural, TYPE_META[t].Icon, counts[t]))}
+          {folders.length > 0 && <div className="nav__heading">Folders</div>}
+          {folders.map((f) => navItem(`folder:${f}`, f, Folder))}
           {tags.length > 0 && <div className="nav__heading">Tags</div>}
           {tags.map((t) => navItem(`tag:${t}`, t, Tag))}
           <div className="nav__heading">Tools</div>
@@ -320,6 +385,7 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
                         const { label, Icon } = TYPE_META[t];
                         return <button key={t} role="menuitem" onClick={() => startNew(t)}><Icon /> {label}</button>;
                       })}
+                      <button role="menuitem" onClick={() => { setMenuOpen(false); importInput.current?.click(); }}><FileIcon /> Import notes</button>
                     </div>
                   </>
                 )}
@@ -332,9 +398,25 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
               {tags.map((t) => chip(`tag:${t}`, `#${t}`))}
               {chip('trash', 'Trash')}
             </div>
+            <input ref={importInput} type="file" accept=".md,.markdown,.txt,text/plain,text/markdown" multiple hidden aria-label="Notes to import" onChange={(e) => { importNotes([...(e.target.files ?? [])]); e.target.value = ''; }} />
+            {inNotes && (
+              <div className="folders">
+                {folders.map((f) => <button key={f} className={`chip ${filter === `folder:${f}` ? 'active' : ''}`} aria-pressed={filter === `folder:${f}`} onClick={() => go('vault', filter === `folder:${f}` ? 'note' : `folder:${f}`)}><Folder width={14} height={14} /> {f}</button>)}
+                <button className={`chip ${filter === 'todo' ? 'active' : ''}`} aria-pressed={filter === 'todo'} onClick={() => go('vault', filter === 'todo' ? 'note' : 'todo')}><Checklist width={14} height={14} /> To do</button>
+                <button className={`chip ${filter === 'files' ? 'active' : ''}`} aria-pressed={filter === 'files'} onClick={() => go('vault', filter === 'files' ? 'note' : 'files')}><FileIcon width={14} height={14} /> Photos and files</button>
+              </div>
+            )}
+            {filter.startsWith('folder:') && (folderName === null
+              ? <div className="trash__bar"><button className="link" onClick={() => setFolderName(filter.slice(7))}>Rename folder</button><button className="link" onClick={() => renameFolder(filter.slice(7), '')}>Remove folder, keep notes</button></div>
+              : (
+                <form className="trash__bar" onSubmit={(e) => { e.preventDefault(); if (folderName.trim()) renameFolder(filter.slice(7), folderName.trim()); }}>
+                  <input aria-label="Folder name" value={folderName} maxLength={60} autoFocus onChange={(e) => setFolderName(e.target.value)} />
+                  <button className="btn btn--primary">Save</button>
+                </form>
+              ))}
             <div className="list__bar">
               {filter in HEALTH_TITLES && <span className="row-inline"><Warn width={14} height={14} /> {HEALTH_TITLES[filter as HealthFilter]}</span>}
-              <select className="list__sort" aria-label="Sort items" value={sort} onChange={(e) => { setSort(e.target.value as Sort); localStorage.setItem(SORT_KEY, e.target.value); }}>
+              <select className="list__sort" aria-label="Sort items" value={sort} onChange={(e) => { (inNotes ? setNoteSort : setItemSort)(e.target.value as Sort); localStorage.setItem(inNotes ? NOTE_SORT_KEY : SORT_KEY, e.target.value); }}>
                 {(Object.keys(SORTS) as Sort[]).map((s) => <option key={s} value={s}>{SORTS[s]}</option>)}
               </select>
             </div>
@@ -345,14 +427,16 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
                 {counts.all === 0 ? (
                   <>
                     <Shield width={40} height={40} />
-                    <h3>Your vault is empty</h3>
-                    <p className="muted">Add your first login, card or secure note.</p>
-                    <button className="btn btn--primary" onClick={() => startNew('login')}><Plus /> Add a login</button>
+                    <h3>Nothing saved yet</h3>
+                    <p className="muted">Save a password, card or note whenever you like.</p>
+                    <button className="btn btn--primary" onClick={() => startNew('login')}><Plus /> Save a password</button>
                   </>
                 ) : (
                   <p className="muted">{query ? 'No matching items.' : filter in HEALTH_TITLES ? 'Nothing to fix here. Nice work.' : 'Nothing here yet.'}</p>
                 )}
               </div>
+            ) : inNotes && !shared.length ? (
+              <NoteList notes={visible as NoteEntry[]} by={sort === 'name' ? null : sort === 'created' ? 'createdAt' : 'updatedAt'} query={query} selectedId={draft?.isNew ? null : selectedId} showFolder={!filter.startsWith('folder:')} onOpen={(id) => { setDraft(null); setSelectedId(id); }} />
             ) : (
               <ul className="items">
                 {shared.map((i) => (
@@ -388,8 +472,24 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
           </section>
 
           <section className="detail">
-            {draft ? (
-              <EntryEditor cloud={cloud} key={draft.entry.id} initial={draft.entry} isNew={draft.isNew} knownTags={tags} onSave={save} onCancel={() => setDraft(null)} />
+            {note ? (
+              <NotePage
+                key={note.id}
+                cloud={cloud}
+                note={note}
+                isNew={newNote !== null}
+                notes={liveNotes}
+                folders={folders}
+                clipboardClearSeconds={data.settings.clipboardClearSeconds}
+                onWrite={(change, options) => writeNote(note, change, options)}
+                onEditDetails={() => setDraft({ entry: note, isNew: false })}
+                onDelete={() => remove(note)}
+                onDuplicate={() => duplicate(note)}
+                onOpenNote={(id) => { setDraft(null); setSelectedId(id); }}
+                onBack={() => { setDraft(null); setSelectedId(null); }}
+              />
+            ) : draft ? (
+              <EntryEditor cloud={cloud} key={draft.entry.id} initial={draft.entry} isNew={draft.isNew} knownTags={tags} folders={folders} onSave={save} onCancel={() => setDraft(null)} />
             ) : selected ? (
               <EntryDetail
                 cloud={cloud}
@@ -402,6 +502,7 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
                 onDelete={() => remove(selected)}
                 onRestore={() => restore(selected)}
                 onDuplicate={() => duplicate(selected)}
+                onShares={(shares) => patch(selected.id, { shares })}
                 onToggleLine={(line) => patch(selected.id, { notes: toggleNoteLine(selected.notes, line) })}
                 onToggleFavorite={() => patch(selected.id, { favorite: !selected.favorite })}
                 onBack={() => setSelectedId(null)}

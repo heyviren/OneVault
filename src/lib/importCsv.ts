@@ -63,7 +63,7 @@ export function entriesFromCsv(text: string): Entry[] {
     };
     // LastPass marks secure notes with the placeholder address http://sn.
     if (/^(secure ?)?note$/i.test(get('type').trim()) || url === 'http://sn') {
-      return { ...(emptyEntry('note') as NoteEntry), ...shared };
+      return { ...(emptyEntry('note') as NoteEntry), rich: false, ...shared };
     }
     return { ...(emptyEntry('login') as LoginEntry), ...shared, url, username: get('username'), password: get('password'), totp: get('totp').trim() };
   });

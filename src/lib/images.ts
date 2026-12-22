@@ -1,5 +1,6 @@
 import type { Cloud, EncryptedImage } from './cloud';
 import { fromBase64, randomBytes, toBase64 } from './crypto';
+import { downloadBlob } from './download';
 import type { ImageRef } from './types';
 
 const MAX_SIDE = 2000;
@@ -58,6 +59,22 @@ export async function addImage(cloud: Cloud, file: File): Promise<ImageRef> {
   await cloud.putImage(id, image);
   shown.set(id, URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' })));
   return { id, key, name: file.name || 'Photo', width, height };
+}
+
+const MAX_FILE = 2_800_000;
+
+/** Files are stored like images, but exactly as they are. */
+export async function addFile(cloud: Cloud, file: File): Promise<ImageRef> {
+  if (file.size > MAX_FILE) throw new Error(`“${file.name}” is too big. Files can be up to 2.8 MB.`);
+  const { key, image } = await encryptImage(new Uint8Array(await file.arrayBuffer()));
+  const id = crypto.randomUUID();
+  await cloud.putImage(id, image);
+  return { id, key, name: file.name || 'File', width: 0, height: 0, file: { size: file.size } };
+}
+
+/** Always saved, never opened here: a page or drawing inside a file must not run as part of OneVault. */
+export async function saveFile(cloud: Cloud, ref: ImageRef): Promise<void> {
+  downloadBlob(ref.name, new Blob([await decryptImage(ref.key, await cloud.getImage(ref.id))], { type: 'application/octet-stream' }));
 }
 
 export async function imageUrl(cloud: Cloud, ref: ImageRef): Promise<string> {

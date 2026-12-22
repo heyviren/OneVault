@@ -48,6 +48,24 @@ export interface EncryptedImage {
   data: string; // base64 ciphertext (AES-256-GCM)
 }
 
+export interface ShareStatus {
+  id: string;
+  views: number;
+  max_views: number | null;
+  expires_at: string;
+}
+
+/** Used by people who open a link, without an account. Null when it is used up, expired or stopped. */
+export async function openShare(id: string): Promise<EncryptedPayload | null> {
+  const res = await fetch(`${url}/rest/v1/rpc/open_share`, {
+    method: 'POST',
+    headers: { apikey: key ?? '', 'content-type': 'application/json' },
+    body: JSON.stringify({ p_id: id }),
+  }).catch(() => null);
+  if (!res?.ok) throw new OfflineError();
+  return res.json();
+}
+
 const ITEM_COLUMNS = 'id, kind, title, body, due_at, done, changed_by, updated_at, deleted_at, notify_minutes, assigned_link';
 const assistantError = () => new Error('Could not reach the assistant list. Check your connection and try again.');
 
@@ -149,6 +167,27 @@ export function openCloud(rawEmail: string, { persist = true } = {}) {
       const file = { format: 'onevault', version: 1, ...data };
       if (error || !isVaultFile(file)) throw new Error('Could not open that backup. Check your connection and try again.');
       return file;
+    },
+
+    // --- share links (see lib/share.ts)
+
+    async addShare(id: string, payload: EncryptedPayload, maxViews: number | null, expiresAt: Date): Promise<void> {
+      const { error } = await supabase.from('shares').insert({ id, iv: payload.iv, data: payload.data, max_views: maxViews, expires_at: expiresAt.toISOString() });
+      if (!error) return;
+      if (error.message.includes('too_many_shares')) throw new Error('You have 50 share links. Stop some of them first, or try again tomorrow.');
+      if (error.code === '23514') throw new Error('This item is too long to share.');
+      throw new Error('Could not make the link. Check your connection and try again.');
+    },
+
+    async listShares(ids: string[]): Promise<ShareStatus[]> {
+      const { data, error } = await supabase.from('shares').select('id, views, max_views, expires_at').in('id', ids);
+      if (error) throw new Error('Could not load your share links. Check your connection.');
+      return (data as ShareStatus[]).filter((s) => Date.parse(s.expires_at) > Date.now());
+    },
+
+    async removeShares(ids: string[]): Promise<void> {
+      const { error } = await supabase.from('shares').delete().in('id', ids);
+      if (error) throw new Error('Could not stop sharing. Check your connection and try again.');
     },
 
     // --- notifications

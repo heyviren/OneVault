@@ -1,6 +1,8 @@
 import { createClient, isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { normalizeEmail } from './accounts';
+import type { AssistantItem, AssistantLink, ItemDraft } from './assistant';
 import { toBase64 } from './crypto';
+import type { Sealed } from './dropbox';
 import { isVaultFile, type VaultFile } from './vault';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
@@ -44,6 +46,9 @@ export interface EncryptedImage {
   iv: string; // base64
   data: string; // base64 ciphertext (AES-256-GCM)
 }
+
+const ITEM_COLUMNS = 'id, kind, title, body, due_at, done, changed_by, updated_at, deleted_at';
+const assistantError = () => new Error('Could not reach the assistant list. Check your connection and try again.');
 
 export type Cloud = ReturnType<typeof openCloud>;
 
@@ -154,6 +159,66 @@ export function openCloud(rawEmail: string, { persist = true } = {}) {
       const { data } = await supabase.from('vault_images').select('id').lt('created_at', before);
       const unused = (data ?? []).map((r) => r.id as string).filter((id) => !used.has(id));
       if (unused.length) await supabase.from('vault_images').delete().in('id', unused.slice(0, 100));
+    },
+
+    // --- shared with assistants (see supabase/migrations/*_create_assistants.sql)
+
+    /** Includes items deleted in the last 30 days; older ones are removed for good. */
+    async listAssistantItems(): Promise<AssistantItem[]> {
+      await supabase.from('assistant_items').delete().lt('deleted_at', new Date(Date.now() - 30 * 86_400_000).toISOString());
+      const { data, error } = await supabase
+        .from('assistant_items')
+        .select(ITEM_COLUMNS)
+        .order('done')
+        .order('due_at', { nullsFirst: false })
+        .order('updated_at', { ascending: false });
+      if (error) throw assistantError();
+      return data as AssistantItem[];
+    },
+
+    async addAssistantItem(item: ItemDraft): Promise<void> {
+      const { kind, title, body, due_at } = item;
+      const { error } = await supabase.from('assistant_items').insert({ kind, title, body, due_at });
+      if (error) throw assistantError();
+    },
+
+    async updateAssistantItem(id: string, change: Partial<Pick<AssistantItem, 'title' | 'body' | 'due_at' | 'done' | 'deleted_at'>>): Promise<void> {
+      const { error } = await supabase
+        .from('assistant_items')
+        .update({ ...change, changed_by: null, updated_at: new Date().toISOString() })
+        .eq('id', id);
+      if (error) throw assistantError();
+    },
+
+    async listAssistantLinks(): Promise<AssistantLink[]> {
+      const { data, error } = await supabase.from('assistant_links').select('id, name, created_at, last_used_at').order('created_at');
+      if (error) throw assistantError();
+      return data as AssistantLink[];
+    },
+
+    async addAssistantLink(name: string, tokenHash: string): Promise<void> {
+      const { error } = await supabase.from('assistant_links').insert({ name, token_hash: tokenHash });
+      if (error) throw assistantError();
+    },
+
+    async removeAssistantLink(id: string): Promise<void> {
+      const { error } = await supabase.from('assistant_links').delete().eq('id', id);
+      if (error) throw new Error('Could not disconnect. Check your connection and try again.');
+    },
+
+    async publishDropKey(publicKey: JsonWebKey): Promise<void> {
+      const { error } = await supabase.from('assistant_keys').upsert({ public_key: publicKey }, { onConflict: 'user_id' });
+      if (error) throw assistantError();
+    },
+
+    async listDrops(): Promise<{ id: string; sealed: Sealed }[]> {
+      const { data, error } = await supabase.from('assistant_inbox').select('id, sealed').order('created_at');
+      if (error) throw assistantError();
+      return data as { id: string; sealed: Sealed }[];
+    },
+
+    async deleteDrops(ids: string[]): Promise<void> {
+      await supabase.from('assistant_inbox').delete().in('id', ids);
     },
   };
 }

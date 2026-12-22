@@ -1,3 +1,4 @@
+import { mergeDropKeys } from './assistant';
 import type { Entry, VaultData } from './types';
 
 /**
@@ -21,5 +22,6 @@ export function mergeVaults(local: VaultData, remote: VaultData): VaultData {
   for (const id of Object.keys(deleted)) if (deleted[id] < cutoff) delete deleted[id];
 
   const settings = (remote.settings.updatedAt ?? 0) > (local.settings.updatedAt ?? 0) ? remote.settings : local.settings;
-  return { entries, settings, deleted };
+  const dropKeys = mergeDropKeys(local.dropKeys, remote.dropKeys);
+  return { entries, settings, deleted, ...(dropKeys.length > 0 && { dropKeys }) };
 }

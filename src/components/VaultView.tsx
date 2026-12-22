@@ -7,6 +7,9 @@ import type { Cloud } from '../lib/cloud';
 import { missingTwoFactor } from '../lib/twofa';
 import type { SyncStatus } from '../App';
 import { analyzeHealth, hostOf } from '../lib/health';
+import { isOverdue } from '../lib/assistant';
+import { useAssistantItems } from '../lib/useAssistantItems';
+import { AssistantPanel } from './AssistantPanel';
 import { Avatar } from './Avatar';
 import { EntryDetail } from './EntryDetail';
 import { EntryEditor } from './EntryEditor';
@@ -15,10 +18,10 @@ import { HealthPanel, type HealthFilter } from './HealthPanel';
 import { SettingsPanel } from './SettingsPanel';
 import { useToast } from './Toast';
 import { TYPE_META } from './typeMeta';
-import { Dice, Gear, Grid, Key, Lock, Logo, Plus, Search, Shield, Star, Tag, Trash, Users, Warn } from './Icons';
+import { Dice, Gear, Grid, Key, Lock, Logo, Plus, Search, Shield, Spark, Star, Tag, Trash, Users, Warn } from './Icons';
 
 type Filter = 'all' | 'favorites' | 'trash' | EntryType | HealthFilter | `tag:${string}`;
-type Page = 'vault' | 'health' | 'generator' | 'settings';
+type Page = 'vault' | 'health' | 'assistant' | 'generator' | 'settings';
 type Sort = 'name' | 'updated' | 'created';
 
 const SORTS: Record<Sort, string> = { name: 'Name', updated: 'Recently changed', created: 'Recently added' };
@@ -48,13 +51,14 @@ interface Props {
   onLock: () => void;
   onSignOut: () => void;
   onAddUser: () => void;
+  onEnableDrops: () => Promise<void>;
   onChangePassword: (s: Session, newPassword: string, currentPassword: string) => Promise<void>;
   onDeleteAccount: () => Promise<void>;
 }
 
 const STATUS_LABEL: Record<SyncStatus, string> = { synced: 'Synced', saving: 'Saving…', offline: 'Offline · will retry' };
 
-export function VaultView({ cloud, data, session, email, status, onChange, onLock, onSignOut, onAddUser, onChangePassword, onDeleteAccount }: Props) {
+export function VaultView({ cloud, data, session, email, status, onChange, onLock, onSignOut, onAddUser, onEnableDrops, onChangePassword, onDeleteAccount }: Props) {
   const [page, setPage] = useState<Page>('vault');
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
@@ -67,6 +71,8 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
   });
   const [breached, setBreached] = useState<Set<string> | null>(null);
   const [confirmEmpty, setConfirmEmpty] = useState(false);
+  const assistant = useAssistantItems(cloud);
+  const overdue = (assistant.items ?? []).filter((i) => isOverdue(i)).length;
   const searchRef = useRef<HTMLInputElement>(null);
   const toast = useToast();
 
@@ -221,6 +227,10 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
             <Shield /> <span>Security check</span>
             {issues > 0 && <span className="badge badge--warn">{issues}</span>}
           </button>
+          <button className={`nav__item ${page === 'assistant' ? 'active' : ''}`} onClick={() => go('assistant')}>
+            <Spark /> <span>Assistant</span>
+            {overdue > 0 && <span className="badge badge--warn">{overdue}</span>}
+          </button>
           <button className={`nav__item ${page === 'generator' ? 'active' : ''}`} onClick={() => go('generator')}><Dice /> <span>Generator</span></button>
           <button className={`nav__item ${page === 'settings' ? 'active' : ''}`} onClick={() => go('settings')}><Gear /> <span>Settings</span></button>
           {navItem('trash', 'Trash', Trash, counts.trash)}
@@ -239,6 +249,11 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
       {page === 'health' && (
         <section className="page">
           <HealthPanel entries={data.entries} health={health} no2fa={no2fa} breached={breached} onBreached={setBreached} onOpen={(f) => go('vault', f)} />
+        </section>
+      )}
+      {page === 'assistant' && (
+        <section className="page">
+          <AssistantPanel cloud={cloud} items={assistant.items} loadError={assistant.error} reload={assistant.reload} onEnableDrops={onEnableDrops} />
         </section>
       )}
       {page === 'settings' && (
@@ -365,6 +380,7 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
       <nav className="tabbar" aria-label="Main">
         {tab('vault', 'Vault', Grid)}
         {tab('health', 'Security', Shield, issues)}
+        {tab('assistant', 'Assistant', Spark, overdue)}
         {tab('generator', 'Generator', Dice)}
         {tab('settings', 'Settings', Gear)}
       </nav>

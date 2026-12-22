@@ -464,3 +464,15 @@ mark { background: #ffe58a; color: #1c1c1e; border-radius: 3px; padding: 0 2px; 
   .note-page__paper, .note-page__paper * { visibility: visible; color: #000; }
   .rich__table { overflow: visible; }
 }
+
+/* ---------- more item types, codes, bulk actions ---------- */
+.qr { display: block; width: min(260px, 100%); margin: 12px 0; border-radius: 12px; background: #fff; }
+.menu__heading { padding: 8px 12px 4px; color: var(--muted); font-size: 0.78rem; font-weight: 600; text-transform: uppercase; }
+.kv__value { white-space: pre-wrap; }
+.code-row { padding: 10px 0 0; }
+.bulk { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 10px 16px; background: var(--surface); border-block: 1px solid var(--border); }
+.bulk .link { min-height: 32px; }
+.item--pick { cursor: pointer; }
+.item--pick input { flex: none; width: 20px; height: 20px; }
+.list > .alert { flex: none; margin: 10px 14px 0; }
+.share details.kv > summary { cursor: pointer; font-weight: 600; min-height: 32px; }

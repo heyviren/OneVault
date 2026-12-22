@@ -15,7 +15,7 @@ export function missingTwoFactor(entries: Entry[]): Set<string> {
   return new Set(
     entries
       .filter((e) => {
-        if (e.type !== 'login' || e.deletedAt || e.totp || !e.url) return false;
+        if (e.type !== 'login' || e.deletedAt || e.archivedAt || e.totp || !e.url) return false;
         const host = hostOf(e.url);
         return SITES.some((s) => host === s || host.endsWith(`.${s}`));
       })

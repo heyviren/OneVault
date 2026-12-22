@@ -54,3 +54,5 @@ export const Link = (p: P) => <svg {...base(p)}><path d="M10 14a4 4 0 0 0 5.7 0l
 export const Table = (p: P) => <svg {...base(p)}><rect x="3" y="4" width="18" height="16" rx="1" /><path d="M3 10h18M3 15h18M12 4v16" /></svg>;
 export const Checklist = (p: P) => <svg {...base(p)}><path d="m3 6 1.5 1.5L7 5M3 16l1.5 1.5L7 15M11 6h10M11 16h10" /></svg>;
 export const Bullets = (p: P) => <svg {...base(p)}><path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01" /></svg>;
+export const Archive = (p: P) => <svg {...base(p)}><path d="M3 5h18v4H3zM5 9v11h14V9M10 13h4" /></svg>;
+export const Clock = (p: P) => <svg {...base(p)}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>;

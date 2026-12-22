@@ -1,5 +1,6 @@
 import { cardExpiryTime } from './cards';
 import { estimateStrength } from './password';
+import { recordKind } from './records';
 import type { Entry, LoginEntry } from './types';
 
 export interface Health {
@@ -9,6 +10,8 @@ export interface Health {
   old: Set<string>;
   /** Cards and documents that have expired or will within 60 days. */
   expiring: Set<string>;
+  /** Logins saved with an address that is not encrypted. */
+  insecure: Set<string>;
 }
 
 const DAY = 86_400_000;
@@ -17,12 +20,22 @@ const DAY = 86_400_000;
 export function expiryTime(e: Entry): number | null {
   if (e.type === 'card') return cardExpiryTime(e.expiry);
   if (e.type === 'identity' && e.documentExpiry) return new Date(`${e.documentExpiry}T23:59:59`).getTime() || null;
+  if (e.type === 'record') {
+    const date = recordKind(e).fields.filter((f) => f.expires).map((f) => e.fields[f.key]).find(Boolean);
+    return date ? new Date(`${date}T23:59:59`).getTime() || null : null;
+  }
   return null;
 }
 
-/** Entries in the trash are ignored. */
+/** Where many sites send people to change their password (a W3C standard address). */
+export function changePasswordUrl(url: string): string | null {
+  const href = url.trim() && safeHref(url.trim());
+  return href && href.startsWith('https:') ? new URL('/.well-known/change-password', href).href : null;
+}
+
+/** Entries in the trash or archive are ignored. */
 export function analyzeHealth(all: Entry[], now = Date.now()): Health {
-  const entries = all.filter((e) => !e.deletedAt);
+  const entries = all.filter((e) => !e.deletedAt && !e.archivedAt);
   const logins = entries.filter((e): e is LoginEntry => e.type === 'login' && e.password.length > 0);
   const weak = new Set(logins.filter((e) => estimateStrength(e.password).score < 2).map((e) => e.id));
   const byPassword = new Map<string, string[]>();
@@ -37,7 +50,8 @@ export function analyzeHealth(all: Entry[], now = Date.now()): Health {
       })
       .map((e) => e.id),
   );
-  return { weak, reused, old, expiring };
+  const insecure = new Set(logins.filter((e) => /^http:\/\/(?!localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|[^/]*\.local\b)/i.test(e.url.trim())).map((e) => e.id));
+  return { weak, reused, old, expiring, insecure };
 }
 
 export function hostOf(url: string): string {

@@ -24,7 +24,7 @@ const MAX_MINUTES = 12 * 60;
 
 export async function openSession(email: string, data: VaultData): Promise<OpenVault> {
   const logins = data.entries.flatMap((e) =>
-    e.type === 'login' && !e.deletedAt
+    e.type === 'login' && !e.deletedAt && !e.archivedAt
       ? [{ id: e.id, title: e.title, url: e.url, username: e.username, password: e.password, totp: e.totp }]
       : [],
   );

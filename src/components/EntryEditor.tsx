@@ -3,12 +3,16 @@ import type { Cloud } from '../lib/cloud';
 import { addFile, addImage, MAX_IMAGES } from '../lib/images';
 import { cardBrand, isValidCardNumber } from '../lib/cards';
 import { parseTags } from '../lib/entries';
+import { otpauthLabel, readQr } from '../lib/qr';
+import { parseWifiCode, recordKind } from '../lib/records';
 import { parseTotp } from '../lib/totp';
 import type { CustomField, Entry } from '../lib/types';
 import { DEFAULT_GENERATOR, generatePassword } from '../lib/password';
 import { Images } from './Images';
 import { StrengthMeter } from './StrengthMeter';
-import { TYPE_META } from './typeMeta';
+import { RecordInputs } from './RecordFields';
+import { useToast } from './Toast';
+import { typeLabel } from './typeMeta';
 import { Back, Eye, EyeOff, File as FileIcon, Photo, Plus, Refresh, Trash } from './Icons';
 
 interface Props {
@@ -27,7 +31,32 @@ export function EntryEditor({ cloud, initial, isNew, knownTags, folders, onSave,
   const set = (patch: Partial<Entry>) => setEntry((e) => ({ ...e, ...patch }) as Entry);
   const [tags, setTags] = useState(initial.tags.join(', '));
   const [error, setError] = useState('');
-  const { label } = TYPE_META[entry.type];
+  const toast = useToast();
+  const label = typeLabel(entry);
+  const qrInput = useRef<HTMLInputElement>(null);
+
+  const scan = async (file: File) => {
+    setError('');
+    const text = await readQr(file).catch(() => null);
+    if (!text) return setError('No QR code was found in that picture. Try a closer or sharper one.');
+    if (entry.type === 'login') {
+      if (/^otpauth-migration:/i.test(text)) return setError('That code moves many accounts at once, which is not supported. Use the QR code from the website itself.');
+      if (!parseTotp(text) || !/^otpauth:/i.test(text)) return setError('That QR code is not a two-factor code.');
+      const { issuer, account } = otpauthLabel(text);
+      setEntry((e) => (e.type === 'login' ? { ...e, totp: text, title: e.title || issuer || account, username: e.username || account } : e));
+    } else if (entry.type === 'record') {
+      const wifi = parseWifiCode(text);
+      if (!wifi) return setError('That QR code is not for Wi-Fi.');
+      setEntry((e) => (e.type === 'record' ? { ...e, title: e.title || wifi.network, fields: { ...e.fields, ...wifi } } : e));
+    }
+    toast.show('QR code added');
+  };
+  const scanButton = (
+    <div>
+      <button type="button" className="btn" onClick={() => qrInput.current?.click()}><Photo /> Scan QR code</button>
+      <input ref={qrInput} type="file" accept="image/*" hidden aria-label="Picture of a QR code" onChange={(e) => { const f = e.target.files?.[0]; if (f) scan(f); e.target.value = ''; }} />
+    </div>
+  );
 
   const photoInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -83,14 +112,14 @@ export function EntryEditor({ cloud, initial, isNew, knownTags, folders, onSave,
       <header className="entry__header">
         <button type="button" className="icon-btn entry__back" onClick={onCancel} aria-label="Cancel"><Back /></button>
         <div className="entry__heading">
-          <h2>{isNew ? `New ${label.toLowerCase()}` : `Edit ${label.toLowerCase()}`}</h2>
+          <h2>{isNew ? 'New' : 'Edit'} {/^(Wi-Fi|API|SSH)/.test(label) ? label : label.toLowerCase()}</h2>
         </div>
         <button type="button" className="btn" onClick={onCancel}>Cancel</button>
         <button className="btn btn--primary" disabled={uploading}>Save</button>
       </header>
 
       <div className="panel stack">
-        {text('title', 'Name', { autoFocus: true, required: true, placeholder: entry.type === 'login' ? 'e.g. GitHub' : entry.type === 'card' ? 'e.g. Personal Visa' : entry.type === 'identity' ? 'e.g. Passport' : entry.type === 'bank' ? 'e.g. Savings account' : 'e.g. Wi-Fi details' })}
+        {text('title', 'Name', { autoFocus: true, required: true, placeholder: entry.type === 'login' ? 'e.g. GitHub' : entry.type === 'card' ? 'e.g. Personal Visa' : entry.type === 'identity' ? 'e.g. Passport' : entry.type === 'bank' ? 'e.g. Savings account' : entry.type === 'record' ? `e.g. ${recordKind(entry).example}` : 'e.g. Wi-Fi details' })}
 
         {entry.type === 'login' && (
           <>
@@ -117,6 +146,7 @@ export function EntryEditor({ cloud, initial, isNew, knownTags, folders, onSave,
             <StrengthMeter password={entry.password} />
             {text('url', 'Website', { type: 'text', inputMode: 'url', placeholder: 'https://example.com' })}
             {text('totp', 'Two-factor key (optional)', { placeholder: 'Setup key or otpauth:// link', autoComplete: 'off', spellCheck: false, className: 'mono', type: show ? 'text' : 'password' })}
+            {scanButton}
           </>
         )}
 
@@ -151,6 +181,14 @@ export function EntryEditor({ cloud, initial, isNew, knownTags, folders, onSave,
               {text('documentNumber', 'Document number', { autoComplete: 'off', className: 'mono' })}
               {text('documentExpiry', 'Document expiry', { type: 'date' })}
             </div>
+          </>
+        )}
+
+        {entry.type === 'record' && (
+          <>
+            {entry.kind === 'wifi' && scanButton}
+            <RecordInputs entry={entry} show={show} onChange={(fields) => setEntry((e) => ({ ...e, fields }) as Entry)} />
+            <label className="check"><input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} /> Show secrets while editing</label>
           </>
         )}
 

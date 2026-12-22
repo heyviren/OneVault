@@ -29,6 +29,7 @@ interface Props {
   onEditDetails: () => void;
   onDelete: () => void;
   onDuplicate: () => void;
+  onArchive: () => void;
   onOpenNote: (id: string) => void;
   onBack: () => void;
 }
@@ -36,7 +37,7 @@ interface Props {
 const fmtDate = (t: number) => new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 const stamp = (n: NoteEntry, change: Partial<NoteEntry>): NoteEntry => ({ ...n, ...change, updatedAt: Math.max(Date.now(), n.updatedAt + 1) });
 
-export function NotePage({ cloud, note, isNew, notes, folders, clipboardClearSeconds, onWrite, onEditDetails, onDelete, onDuplicate, onOpenNote, onBack }: Props) {
+export function NotePage({ cloud, note, isNew, notes, folders, clipboardClearSeconds, onWrite, onEditDetails, onDelete, onDuplicate, onArchive, onOpenNote, onBack }: Props) {
   const toast = useToast();
   const [editing, setEditing] = useState(isNew);
   const [text, setText] = useState<NoteText>({ title: note.title, notes: note.notes });
@@ -225,6 +226,7 @@ export function NotePage({ cloud, note, isNew, notes, folders, clipboardClearSec
                     {!hidden && menu('Export as Markdown', () => downloadText(`${fileName}.md`, `# ${note.title}\n\n${note.notes}\n`, 'text/markdown'))}
                     {!hidden && menu('Print or save as PDF', () => window.setTimeout(() => window.print(), 100))}
                     {menu('Duplicate', onDuplicate)}
+                    {menu(note.archivedAt ? 'Unarchive' : 'Archive', onArchive)}
                     {menu('Delete', onDelete, true)}
                   </div>
                 </>

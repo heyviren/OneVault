@@ -9,6 +9,7 @@ import { isVaultFile, newSession, openVaultFile, sealVault, type Session } from 
 import { downloadJson, downloadText } from '../lib/download';
 import { Avatar } from './Avatar';
 import { BackupsPanel } from './BackupsPanel';
+import { EmergencyPanel } from './EmergencyPanel';
 import { NotificationsPanel } from './NotificationsPanel';
 import { StrengthMeter } from './StrengthMeter';
 import { useToast } from './Toast';
@@ -246,6 +247,8 @@ export function SettingsPanel({ onShareNotes, cloud, email, onLock, onSignOut, o
       </section>
 
       <NotificationsPanel cloud={cloud} email={email} />
+
+      <EmergencyPanel cloud={cloud} session={session} keys={data.emergency ?? []} verify={verify} onKeys={(emergency) => onChange({ ...data, emergency })} />
 
       <section className="panel stack">
         <h2>Let assistants edit my notes</h2>

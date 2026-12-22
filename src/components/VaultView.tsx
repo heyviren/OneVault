@@ -11,6 +11,8 @@ import { analyzeHealth, hostOf } from '../lib/health';
 import { isOverdue, type AssistantItem } from '../lib/assistant';
 import { useAssistantItems } from '../lib/useAssistantItems';
 import { AssistantPanel } from './AssistantPanel';
+import { CalendarPanel } from './CalendarPanel';
+import { TrashList } from './TrashList';
 import { Avatar } from './Avatar';
 import { EntryDetail } from './EntryDetail';
 import { EntryEditor } from './EntryEditor';
@@ -19,10 +21,10 @@ import { HealthPanel, type HealthFilter } from './HealthPanel';
 import { SettingsPanel } from './SettingsPanel';
 import { useToast } from './Toast';
 import { TYPE_META } from './typeMeta';
-import { Dice, Gear, Grid, Key, Lock, Logo, Plus, Search, Shield, Spark, Star, Tag, Trash, Users, Warn } from './Icons';
+import { Calendar, Dice, Gear, Grid, Key, Lock, Logo, Plus, Search, Shield, Spark, Star, Tag, Trash, Users, Warn } from './Icons';
 
 type Filter = 'all' | 'favorites' | 'trash' | EntryType | HealthFilter | `tag:${string}`;
-type Page = 'vault' | 'health' | 'assistant' | 'generator' | 'settings';
+type Page = 'vault' | 'calendar' | 'health' | 'assistant' | 'generator' | 'settings';
 type Sort = 'name' | 'updated' | 'created';
 
 const SORTS: Record<Sort, string> = { name: 'Name', updated: 'Recently changed', created: 'Recently added' };
@@ -56,13 +58,14 @@ interface Props {
   onShareNotes: (on: boolean) => Promise<void>;
   onMoveToVault: (item: AssistantItem) => Promise<void>;
   onChangePassword: (s: Session, newPassword: string, currentPassword: string) => Promise<void>;
-  onDeleteAccount: () => Promise<void>;
+  onDeleteAccount: (password: string) => Promise<void>;
 }
 
 const STATUS_LABEL: Record<SyncStatus, string> = { synced: 'Synced', saving: 'Saving…', offline: 'Offline · will retry' };
 
 export function VaultView({ cloud, data, session, email, status, onChange, onLock, onSignOut, onAddUser, onEnableDrops, onMoveToVault, onShareNotes, onChangePassword, onDeleteAccount }: Props) {
-  const [page, setPage] = useState<Page>('vault');
+  // Notifications open the app at #calendar.
+  const [page, setPage] = useState<Page>(() => (location.hash === '#calendar' ? 'calendar' : 'vault'));
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -73,9 +76,20 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
     return saved && saved in SORTS ? (saved as Sort) : 'name';
   });
   const [breached, setBreached] = useState<Set<string> | null>(null);
-  const [confirmEmpty, setConfirmEmpty] = useState(false);
   const assistant = useAssistantItems(cloud);
   const overdue = (assistant.items ?? []).filter((i) => isOverdue(i)).length;
+  const { reload } = assistant;
+  useEffect(() => {
+    if (location.hash === '#calendar') history.replaceState(null, '', location.pathname);
+    const onMessage = (e: MessageEvent) => {
+      if (e.data !== 'open-calendar') return;
+      setPage('calendar');
+      setDraft(null);
+      reload();
+    };
+    navigator.serviceWorker?.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker?.removeEventListener('message', onMessage);
+  }, [reload]);
   const searchRef = useRef<HTMLInputElement>(null);
   const toast = useToast();
 
@@ -146,6 +160,9 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
     (i) => !i.deleted_at && !i.done && (filter === 'all' || (filter === 'note' && i.kind === 'note')) && (!q || `${i.title} ${i.body}`.toLowerCase().includes(q)),
   );
 
+  const trashedShared = (assistant.items ?? []).filter((i) => i.deleted_at && (!q || `${i.title} ${i.body}`.toLowerCase().includes(q)));
+  const inTrash = counts.trash + (assistant.items ?? []).filter((i) => i.deleted_at).length;
+
   const selected = data.entries.find((e) => e.id === selectedId) ?? null;
 
   const save = (entry: Entry) => {
@@ -168,11 +185,15 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
     if (entry.deletedAt) onChange(deleteForever(data, [entry.id]));
     else {
       patch(entry.id, { deletedAt: Date.now() });
-      toast.show('Moved to trash');
+      toast.show('Moved to trash', { label: 'Undo', run: () => restoreRef.current(entry.id) });
     }
     setSelectedId(null);
     setDraft(null);
   };
+
+  // The undo button can be pressed after other changes, so it must not use the vault as it was.
+  const restoreRef = useRef((_id: string) => {});
+  restoreRef.current = (id) => patch(id, { deletedAt: undefined });
 
   const restore = (entry: Entry) => {
     patch(entry.id, { deletedAt: undefined });
@@ -198,7 +219,6 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
     if (f) setFilter(f);
     setDraft(null);
     setSelectedId(null);
-    setConfirmEmpty(false);
   };
 
   const navItem = (f: Filter, label: string, Icon: typeof Key, count = 0) => (
@@ -232,17 +252,20 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
           {tags.length > 0 && <div className="nav__heading">Tags</div>}
           {tags.map((t) => navItem(`tag:${t}`, t, Tag))}
           <div className="nav__heading">Tools</div>
+          <button className={`nav__item ${page === 'calendar' ? 'active' : ''}`} onClick={() => go('calendar')}>
+            <Calendar /> <span>Calendar</span>
+            {overdue > 0 && <span className="badge badge--warn">{overdue}</span>}
+          </button>
           <button className={`nav__item ${page === 'health' ? 'active' : ''}`} onClick={() => go('health')}>
             <Shield /> <span>Security check</span>
             {issues > 0 && <span className="badge badge--warn">{issues}</span>}
           </button>
           <button className={`nav__item ${page === 'assistant' ? 'active' : ''}`} onClick={() => go('assistant')}>
             <Spark /> <span>Assistant</span>
-            {overdue > 0 && <span className="badge badge--warn">{overdue}</span>}
           </button>
           <button className={`nav__item ${page === 'generator' ? 'active' : ''}`} onClick={() => go('generator')}><Dice /> <span>Generator</span></button>
           <button className={`nav__item ${page === 'settings' ? 'active' : ''}`} onClick={() => go('settings')}><Gear /> <span>Settings</span></button>
-          {navItem('trash', 'Trash', Trash, counts.trash)}
+          {navItem('trash', 'Trash', Trash, inTrash)}
         </nav>
         <div className="sidebar__footer">
           <div className={`sync sync--${status}`} title={email}>
@@ -255,14 +278,15 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
       </aside>
 
       {page === 'generator' && <section className="page"><GeneratorPanel email={email} clipboardClearSeconds={data.settings.clipboardClearSeconds} /></section>}
+      {page === 'calendar' && <section className="page"><CalendarPanel list={assistant} email={email} onOpenSettings={() => go('settings')} /></section>}
       {page === 'health' && (
         <section className="page">
-          <HealthPanel entries={data.entries} health={health} no2fa={no2fa} breached={breached} onBreached={setBreached} onOpen={(f) => go('vault', f)} />
+          <HealthPanel entries={data.entries} health={health} no2fa={no2fa} breached={breached} onBreached={setBreached} onOpen={(f) => go('vault', f)} onOpenGenerator={() => go('generator')} />
         </section>
       )}
       {page === 'assistant' && (
         <section className="page">
-          <AssistantPanel cloud={cloud} items={assistant.items} loadError={assistant.error} reload={assistant.reload} onEnableDrops={onEnableDrops} onMoveToVault={onMoveToVault} notesShared={!!data.settings.shareNotes} onOpenSettings={() => go('settings')} />
+          <AssistantPanel list={assistant} onOpenTrash={() => go('vault', 'trash')} onEnableDrops={onEnableDrops} onMoveToVault={onMoveToVault} notesShared={!!data.settings.shareNotes} onOpenSettings={() => go('settings')} />
         </section>
       )}
       {page === 'settings' && (
@@ -310,22 +334,15 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
             </div>
             <div className="list__bar">
               {filter in HEALTH_TITLES && <span className="row-inline"><Warn width={14} height={14} /> {HEALTH_TITLES[filter as HealthFilter]}</span>}
-              {filter === 'trash' && counts.trash > 0 && (
-                confirmEmpty ? (
-                  <span className="confirm">
-                    Delete all for good?
-                    <button className="link danger" onClick={() => { onChange(deleteForever(data, data.entries.filter((e) => e.deletedAt).map((e) => e.id))); setSelectedId(null); setConfirmEmpty(false); }}>Delete</button>
-                    <button className="link" onClick={() => setConfirmEmpty(false)}>Cancel</button>
-                  </span>
-                ) : <button className="link" onClick={() => setConfirmEmpty(true)}>Empty trash</button>
-              )}
               <select className="list__sort" aria-label="Sort items" value={sort} onChange={(e) => { setSort(e.target.value as Sort); localStorage.setItem(SORT_KEY, e.target.value); }}>
                 {(Object.keys(SORTS) as Sort[]).map((s) => <option key={s} value={s}>{SORTS[s]}</option>)}
               </select>
             </div>
-            {visible.length + shared.length === 0 ? (
+            {filter === 'trash' ? (
+              <TrashList data={data} entries={visible} shared={trashedShared} list={assistant} onChange={onChange} onOpen={(id) => { setDraft(null); setSelectedId(id); }} />
+            ) : visible.length + shared.length === 0 ? (
               <div className="empty">
-                {counts.all === 0 && filter !== 'trash' ? (
+                {counts.all === 0 ? (
                   <>
                     <Shield width={40} height={40} />
                     <h3>Your vault is empty</h3>
@@ -333,14 +350,14 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
                     <button className="btn btn--primary" onClick={() => startNew('login')}><Plus /> Add a login</button>
                   </>
                 ) : (
-                  <p className="muted">{query ? 'No matching items.' : filter === 'trash' ? 'The trash is empty.' : filter in HEALTH_TITLES ? 'Nothing to fix here. Nice work.' : 'Nothing here yet.'}</p>
+                  <p className="muted">{query ? 'No matching items.' : filter in HEALTH_TITLES ? 'Nothing to fix here. Nice work.' : 'Nothing here yet.'}</p>
                 )}
               </div>
             ) : (
               <ul className="items">
                 {shared.map((i) => (
                   <li key={i.id}>
-                    <button className="item" onClick={() => go('assistant')}>
+                    <button className="item" onClick={() => go(i.kind === 'reminder' ? 'calendar' : 'assistant')}>
                       <span className="avatar avatar--login"><Spark /></span>
                       <span className="item__text">
                         <span className="item__title">{i.title}</span>
@@ -401,9 +418,9 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
 
       <nav className="tabbar" aria-label="Main">
         {tab('vault', 'Vault', Grid)}
+        {tab('calendar', 'Calendar', Calendar, overdue)}
+        {tab('assistant', 'Assistant', Spark)}
         {tab('health', 'Security', Shield, issues)}
-        {tab('assistant', 'Assistant', Spark, overdue)}
-        {tab('generator', 'Generator', Dice)}
         {tab('settings', 'Settings', Gear)}
       </nav>
     </div>

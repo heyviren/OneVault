@@ -1,6 +1,6 @@
 import { createClient, isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { normalizeEmail } from './accounts';
-import type { AssistantItem, AssistantLink, ItemDraft } from './assistant';
+import type { AssistantItem, AssistantLink, ItemDraft, LinkPermission } from './assistant';
 import { toBase64, type EncryptedPayload } from './crypto';
 import type { Sealed } from './dropbox';
 import type { NoteRow } from './noteSync';
@@ -48,7 +48,7 @@ export interface EncryptedImage {
   data: string; // base64 ciphertext (AES-256-GCM)
 }
 
-const ITEM_COLUMNS = 'id, kind, title, body, due_at, done, changed_by, updated_at, deleted_at';
+const ITEM_COLUMNS = 'id, kind, title, body, due_at, done, changed_by, updated_at, deleted_at, notify_minutes, assigned_link';
 const assistantError = () => new Error('Could not reach the assistant list. Check your connection and try again.');
 
 export type Cloud = ReturnType<typeof openCloud>;
@@ -128,10 +128,45 @@ export function openCloud(rawEmail: string, { persist = true } = {}) {
       if (error) throw new Error(error.message);
     },
 
-    async deleteAccount(): Promise<void> {
+    /** The server only accepts this within a few minutes of a sign-in with the master password. */
+    async deleteAccount(masterPassword: string): Promise<void> {
+      await this.signIn(masterPassword);
       const { error } = await supabase.rpc('delete_my_account');
       if (error) throw new Error(error.message);
       await supabase.auth.signOut({ scope: 'local' });
+    },
+
+    // --- earlier versions of the vault, kept by the server (see supabase/migrations/*_protect_data.sql)
+
+    async listBackups(): Promise<{ id: string; saved_at: string }[]> {
+      const { data, error } = await supabase.rpc('list_vault_backups');
+      if (error) throw new Error('Could not load your backups. Check your connection and try again.');
+      return data as { id: string; saved_at: string }[];
+    },
+
+    async getBackup(id: string): Promise<VaultFile> {
+      const { data, error } = await supabase.rpc('get_vault_backup', { p_id: id });
+      const file = { format: 'onevault', version: 1, ...data };
+      if (error || !isVaultFile(file)) throw new Error('Could not open that backup. Check your connection and try again.');
+      return file;
+    },
+
+    // --- notifications
+
+    async pushKey(): Promise<string> {
+      const { data, error } = await supabase.rpc('push_key');
+      if (error || !data) throw new Error('Notifications are not available right now. Try again later.');
+      return data as string;
+    },
+
+    async addPushDevice(device: { endpoint: string; p256dh: string; auth: string }): Promise<void> {
+      const { error } = await supabase.from('push_subscriptions').upsert(device, { onConflict: 'user_id,endpoint', ignoreDuplicates: true });
+      if (error) throw new Error('Could not turn on notifications. Check your connection and try again.');
+    },
+
+    async removePushDevice(endpoint: string): Promise<void> {
+      const { error } = await supabase.from('push_subscriptions').delete().eq('endpoint', endpoint);
+      if (error) throw new Error('Could not turn off notifications.');
     },
 
     /** Adding an image that is already there is not an error, so backups can be restored twice. */
@@ -152,21 +187,24 @@ export function openCloud(rawEmail: string, { persist = true } = {}) {
     },
 
     /**
-     * Delete images nothing in the vault points to any more. Recent ones are left alone, because
-     * another device may have added them to an edit it has not synced yet.
+     * Put images nothing in the vault points to in the trash, and take back any that are used again. The
+     * server removes them 30 days later. Recent ones are left alone, because another device may have
+     * added them to an edit it has not synced yet.
      */
-    async deleteUnusedImages(used: Set<string>): Promise<void> {
-      const before = new Date(Date.now() - 30 * 86_400_000).toISOString();
-      const { data } = await supabase.from('vault_images').select('id').lt('created_at', before);
-      const unused = (data ?? []).map((r) => r.id as string).filter((id) => !used.has(id));
-      if (unused.length) await supabase.from('vault_images').delete().in('id', unused.slice(0, 100));
+    async tidyImages(used: Set<string>): Promise<void> {
+      const before = Date.now() - 30 * 86_400_000;
+      const { data } = await supabase.from('vault_images').select('id, created_at, deleted_at');
+      const rows = (data ?? []) as { id: string; created_at: string; deleted_at: string | null }[];
+      const back = rows.filter((r) => r.deleted_at && used.has(r.id)).map((r) => r.id);
+      const unused = rows.filter((r) => !r.deleted_at && !used.has(r.id) && Date.parse(r.created_at) < before).map((r) => r.id);
+      if (back.length) await supabase.from('vault_images').update({ deleted_at: null }).in('id', back.slice(0, 100));
+      if (unused.length) await supabase.from('vault_images').update({ deleted_at: new Date().toISOString() }).in('id', unused.slice(0, 100));
     },
 
     // --- shared with assistants (see supabase/migrations/*_create_assistants.sql)
 
-    /** Includes items deleted in the last 30 days; older ones are removed for good. */
+    /** Includes items in the trash. The server removes those after 30 days. */
     async listAssistantItems(): Promise<AssistantItem[]> {
-      await supabase.from('assistant_items').delete().lt('deleted_at', new Date(Date.now() - 30 * 86_400_000).toISOString());
       const { data, error } = await supabase
         .from('assistant_items')
         .select(ITEM_COLUMNS)
@@ -178,12 +216,12 @@ export function openCloud(rawEmail: string, { persist = true } = {}) {
     },
 
     async addAssistantItem(item: ItemDraft): Promise<void> {
-      const { kind, title, body, due_at } = item;
-      const { error } = await supabase.from('assistant_items').insert({ kind, title, body, due_at });
+      const { kind, title, body, due_at, notify_minutes, assigned_link } = item;
+      const { error } = await supabase.from('assistant_items').insert({ kind, title, body, due_at, notify_minutes, assigned_link });
       if (error) throw assistantError();
     },
 
-    async updateAssistantItem(id: string, change: Partial<Pick<AssistantItem, 'title' | 'body' | 'due_at' | 'done' | 'deleted_at'>>): Promise<void> {
+    async updateAssistantItem(id: string, change: Partial<Pick<AssistantItem, 'title' | 'body' | 'due_at' | 'done' | 'deleted_at' | 'notify_minutes' | 'assigned_link'>>): Promise<void> {
       const { error } = await supabase
         .from('assistant_items')
         .update({ ...change, changed_by: null, updated_at: new Date().toISOString() })
@@ -191,20 +229,34 @@ export function openCloud(rawEmail: string, { persist = true } = {}) {
       if (error) throw assistantError();
     },
 
-    /** Remove it for good, without the 30-day restore. */
-    async eraseAssistantItem(id: string): Promise<void> {
-      const { error } = await supabase.from('assistant_items').delete().eq('id', id);
-      if (error) throw assistantError();
+    async restoreAssistantItems(ids: string[]): Promise<void> {
+      for (let i = 0; i < ids.length; i += 100) {
+        const { error } = await supabase.from('assistant_items').update({ deleted_at: null, updated_at: new Date().toISOString() }).in('id', ids.slice(i, i + 100));
+        if (error) throw assistantError();
+      }
+    },
+
+    /** Remove items for good. The server refuses any that are not in the trash. */
+    async eraseAssistantItems(ids: string[]): Promise<void> {
+      for (let i = 0; i < ids.length; i += 100) {
+        const { error } = await supabase.rpc('delete_items_forever', { p_ids: ids.slice(i, i + 100) });
+        if (error) throw assistantError();
+      }
     },
 
     async listAssistantLinks(): Promise<AssistantLink[]> {
-      const { data, error } = await supabase.from('assistant_links').select('id, name, created_at, last_used_at, wrapped_key').order('created_at');
+      const { data, error } = await supabase.from('assistant_links').select('id, name, created_at, last_used_at, wrapped_key, can_add, can_edit, can_delete').order('created_at');
       if (error) throw assistantError();
       return data as AssistantLink[];
     },
 
     async addAssistantLink(name: string, tokenHash: string, wrappedKey: EncryptedPayload): Promise<void> {
       const { error } = await supabase.from('assistant_links').insert({ name, token_hash: tokenHash, wrapped_key: wrappedKey });
+      if (error) throw assistantError();
+    },
+
+    async setLinkPermission(id: string, permission: LinkPermission, allowed: boolean): Promise<void> {
+      const { error } = await supabase.from('assistant_links').update({ [permission]: allowed }).eq('id', id);
       if (error) throw assistantError();
     },
 

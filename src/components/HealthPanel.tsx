@@ -12,9 +12,10 @@ interface Props {
   breached: Set<string> | null;
   onBreached: (ids: Set<string>) => void;
   onOpen: (f: HealthFilter) => void;
+  onOpenGenerator: () => void;
 }
 
-export function HealthPanel({ entries, health, no2fa, breached, onBreached, onOpen }: Props) {
+export function HealthPanel({ entries, health, no2fa, breached, onBreached, onOpen, onOpenGenerator }: Props) {
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState('');
 
@@ -61,7 +62,7 @@ export function HealthPanel({ entries, health, no2fa, breached, onBreached, onOp
 
   return (
     <div className="page__inner">
-      <h1>Security check</h1>
+      <div className="health__row"><h1>Security check</h1><button className="btn" onClick={onOpenGenerator}>Password generator</button></div>
       {score !== null && (
         <section className="panel score" data-level={score >= 80 ? 'good' : score >= 50 ? 'fair' : 'poor'}>
           <strong className="score__number">{score}</strong>

@@ -57,7 +57,7 @@ it('makes a link token the server only knows by its hash', async () => {
 });
 
 it('marks reminders overdue only while they are open', () => {
-  const item: AssistantItem = { id: '1', kind: 'reminder', title: 't', body: '', due_at: '2026-01-01T00:00:00Z', done: false, changed_by: null, updated_at: '', deleted_at: null };
+  const item: AssistantItem = { id: '1', kind: 'reminder', title: 't', body: '', due_at: '2026-01-01T00:00:00Z', done: false, changed_by: null, updated_at: '', deleted_at: null, notify_minutes: 0, assigned_link: null };
   expect(isOverdue(item)).toBe(true);
   expect(isOverdue({ ...item, done: true })).toBe(false);
   expect(isOverdue({ ...item, due_at: null })).toBe(false);

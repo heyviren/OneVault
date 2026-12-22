@@ -24,6 +24,10 @@ async function rpc<T>(token: string, name: string, args: Record<string, unknown>
   if (res.ok) return (text ? JSON.parse(text) : undefined) as T;
   if (res.status === 401) throw new ToolError('This OneVault link has been disconnected. Ask the user to connect again from the Assistant page.');
   if (text.includes('list_full')) throw new ToolError('The list is full (1000 items). Ask the user to clear some.');
+  const denied = /not_allowed_(add|edit|delete)/.exec(text)?.[1];
+  if (denied) throw new ToolError(`The user has not allowed you to ${denied === 'add' ? 'create' : denied} things in OneVault. They can change this on the Assistant page. Do not try another way.`);
+  if (text.includes('delete_limit')) throw new ToolError('Assistants can delete at most 10 things a day in OneVault, to protect the user from mistakes. Ask the user to delete the rest in the app.');
+  if (text.includes('edit_limit')) throw new ToolError('Assistants can make at most 200 changes a day in OneVault. Try again tomorrow.');
   if (text.includes('inbox_full')) throw new ToolError('Too many private notes are waiting. Ask the user to open OneVault so it can collect them.');
   throw new ToolError('OneVault could not save that. Check the values and try again.');
 }
@@ -52,6 +56,7 @@ const due = z
   .regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/, 'Use ISO 8601 with a time zone, e.g. 2027-01-05T09:00:00+05:30')
   .refine((v) => !Number.isNaN(Date.parse(v)), 'Not a real date');
 const id = z.string().uuid().describe('Item id from list_items');
+const notify = z.number().int().min(0).max(10_080).nullable().describe('Minutes before due_at to send a phone notification; 0 is at the due time, null sends none');
 const noteId = z.string().min(1).max(100).describe('Note id from list_notes');
 
 function buildServer(token: string, assistant: string): McpServer {
@@ -61,7 +66,9 @@ function buildServer(token: string, assistant: string): McpServer {
       instructions:
         "Saves notes to the user's OneVault vault, and manages the reminders and shared notes the user lets assistants see. You can never see passwords, cards, IDs or hidden notes. You can read and edit the user's other notes only if they turned that on; list_notes tells you. " +
         'Never put passwords, card numbers or other secrets in reminders or shared notes, because they are not end-to-end encrypted. ' +
-        'Reminders do not send phone notifications by themselves; the user sees them in the app.',
+        'OneVault itself sends the phone notification for a reminder, on devices where the user turned that on. ' +
+        'When you start helping the user, or run a scheduled check, call check_reminders and mention what is due. ' +
+        'Only delete what the user clearly asked you to delete, one item at a time. If you made a mistake, use list_trash and restore_item.',
     },
   );
 
@@ -96,6 +103,35 @@ function buildServer(token: string, assistant: string): McpServer {
         const q = search?.toLowerCase();
         return items.filter((i) => (!kind || i.kind === kind) && (include_done || !i.done) && (!q || `${i.title} ${i.body}`.toLowerCase().includes(q)));
       }),
+  );
+
+  server.registerTool(
+    'check_reminders',
+    {
+      title: 'Check due reminders',
+      description: 'Reminders that are overdue or due soon and not done. assigned_to_you marks the ones the user wants you to bring up.',
+      inputSchema: { hours_ahead: z.number().min(0).max(744).default(24), only_assigned_to_me: z.boolean().default(false) },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    ({ hours_ahead, only_assigned_to_me }) =>
+      safely(async () => {
+        const items = await rpc<{ due_at: string | null; done: boolean; assigned_to_you: boolean }[]>(token, 'assistant_list');
+        const until = Date.now() + hours_ahead * 3_600_000;
+        return items
+          .filter((i) => !i.done && i.due_at && Date.parse(i.due_at) <= until && (!only_assigned_to_me || i.assigned_to_you))
+          .map((i) => ({ ...i, overdue: Date.parse(i.due_at!) <= Date.now() }));
+      }),
+  );
+
+  server.registerTool(
+    'list_trash',
+    {
+      title: 'List deleted reminders and shared notes',
+      description: 'Reminders and shared notes deleted or replaced in the last 30 days, which restore_item can bring back.',
+      inputSchema: {},
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    () => safely(() => rpc(token, 'assistant_list', { p_trash: true })),
   );
 
   const write = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
@@ -214,19 +250,19 @@ function buildServer(token: string, assistant: string): McpServer {
     'add_reminder',
     {
       title: 'Add a reminder',
-      description: "Add a reminder to the shared list. Use the user's own time zone for the due time.",
-      inputSchema: { title, due_at: due.optional().describe('When it is due, ISO 8601 with a time zone'), body: body.default('') },
+      description: "Add a reminder to the user's calendar. Use the user's own time zone for the due time.",
+      inputSchema: { title, due_at: due.optional().describe('When it is due, ISO 8601 with a time zone'), body: body.default(''), notify_minutes: notify.default(0) },
       annotations: write,
     },
-    (a) => safely(async () => ({ id: await rpc(token, 'assistant_add', { p_kind: 'reminder', p_title: a.title, p_body: a.body, p_due_at: a.due_at ?? null }) })),
+    (a) => safely(async () => ({ id: await rpc(token, 'assistant_add', { p_kind: 'reminder', p_title: a.title, p_body: a.body, p_due_at: a.due_at ?? null, p_notify_minutes: a.notify_minutes }) })),
   );
 
   server.registerTool(
     'update_item',
     {
       title: 'Edit a note or reminder',
-      description: 'Change a shared item, or tick it off with done. Only the values you pass are changed; body replaces the whole text.',
-      inputSchema: { id, title: title.optional(), body: body.optional(), due_at: due.nullable().optional().describe('null removes the due time'), done: z.boolean().optional() },
+      description: 'Change a shared item, or tick it off with done. Only the values you pass are changed; body replaces the whole text. Text you replace is kept in the trash for 30 days.',
+      inputSchema: { id, title: title.optional(), body: body.optional(), due_at: due.nullable().optional().describe('null removes the due time'), done: z.boolean().optional(), notify_minutes: notify.optional() },
       annotations: { ...write, destructiveHint: true, idempotentHint: true },
     },
     (a) =>
@@ -234,6 +270,7 @@ function buildServer(token: string, assistant: string): McpServer {
         mustExist(
           await rpc(token, 'assistant_update', {
             p_id: a.id, p_title: a.title ?? null, p_body: a.body ?? null, p_due_at: a.due_at ?? null, p_clear_due: a.due_at === null, p_done: a.done ?? null,
+            p_notify_minutes: a.notify_minutes ?? null, p_no_notify: a.notify_minutes === null,
           }),
           'Updated.',
         ),
@@ -249,6 +286,17 @@ function buildServer(token: string, assistant: string): McpServer {
       annotations: { ...write, destructiveHint: true, idempotentHint: true },
     },
     (a) => safely(async () => mustExist(await rpc(token, 'assistant_update', { p_id: a.id, p_delete: true }), 'Deleted. The user can restore it for 30 days.')),
+  );
+
+  server.registerTool(
+    'restore_item',
+    {
+      title: 'Restore a deleted item',
+      description: 'Bring a reminder or shared note back from the trash.',
+      inputSchema: { id: z.string().uuid().describe('Item id from list_trash') },
+      annotations: { ...write, idempotentHint: true },
+    },
+    (a) => safely(async () => mustExist(await rpc(token, 'assistant_restore', { p_id: a.id }), 'Restored.')),
   );
 
   return server;

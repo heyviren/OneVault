@@ -57,14 +57,39 @@ The **Assistant** page creates a connection link (`/mcp/<token>`) to add to Clau
 | --- | --- |
 | `add_note` | Save a note to the encrypted vault. |
 | `list_notes`, `read_note`, `update_note`, `delete_note` | Read and change secure notes, only if the user turns on **Settings > Let assistants edit my notes**. |
-| `add_reminder`, `add_shared_note`, `list_items`, `update_item`, `delete_item` | Read and change the shared list. Deleted items can be restored for 30 days. |
+| `add_reminder`, `add_shared_note`, `list_items`, `update_item`, `delete_item` | Read and change the shared list. |
+| `check_reminders` | See what is due, and which reminders the user assigned to this assistant. |
+| `list_trash`, `restore_item` | Undo a deletion or edit in the shared list. |
 
 - **The shared list is not end-to-end encrypted.** The server and the assistant's provider can read it. The vault, images and account are out of reach: the token is only accepted by the `assistant_*` database functions.
 - **Editing vault notes is off by default.** When it is on, secure notes (never hidden ones, and no other item type, photos or custom fields) are copied to `assistant_notes`, encrypted with a notes-only key. Each link carries that key encrypted with its own token, so the database alone can't read them; the server function decrypts them in memory while handling a request, and the assistant's provider sees what its assistant opens. The version an assistant replaces or deletes goes to the trash. Turning it off erases the copies.
 - **The link is a secret.** The database stores only its SHA-256 hash. It is part of the URL, so it can appear in Vercel's request logs. Disconnecting it in the app stops it at once.
 - **Vault notes** are sealed on the server with the vault's public key (ECDH P-256, AES-256-GCM) before being stored. The assistant and the server function see the text while sending it; afterwards only the vault can open it.
 - Reminders and shared notes are also shown in the vault list. **Move to Vault** encrypts a shared note and erases the readable copy.
-- Reminders show as overdue in the app but do not send notifications.
+- **Permissions:** the user chooses per assistant whether it can create, edit and delete. All assistants together can delete at most 10 things and make at most 200 changes a day.
+- An assistant can't start a conversation. It brings up reminders assigned to it when the user talks to it, or in a scheduled task set up on its side.
+
+## Data protection
+
+These rules are in the database (`*_protect_data.sql`), so a bug or a change in the front end can't get round them:
+
+- The vault can only be written through `save_vault`. Every save keeps the version it replaces: the last 10, plus the first of each day for 30 days. The app can read these backups (**Settings > Automatic backups**) but not change them.
+- Reminders, shared notes and images can only be moved to the trash. Deleting for good works on named items that are already there, at most 100 at a time. The trash is emptied after 30 days.
+- Text an assistant replaces is kept in the trash.
+- Deleting the account needs a sign-in with the master password in the last 5 minutes.
+
+Backups made before a master password change still open with the old password until they expire.
+
+## Reminder notifications
+
+`pg_cron` checks for due reminders every minute and calls the `send-reminders` edge function, which sends them with Web Push, encrypted for each device. The function creates its own signing keys on its first run. On iPhone and iPad, notifications need iOS 16.4 or later and OneVault added to the Home Screen.
+
+Setup: deploy the function without JWT verification (it checks its own secret), then run this once in the SQL editor:
+
+```sql
+update private.push_config set function_url = 'https://<project-ref>.supabase.co/functions/v1/send-reminders';
+select net.http_post(function_url, '{}'::jsonb, headers := jsonb_build_object('x-cron-secret', cron_secret)) from private.push_config;
+```
 
 ## Autofill extension
 
@@ -88,7 +113,7 @@ npm test
 
 ### Supabase
 
-Apply `supabase/migrations/*.sql`. It creates the `vaults` table with row-level security, the `save_vault` RPC (optimistic concurrency) and `delete_my_account`, the `vault_images` table for encrypted images, and the `assistant_*` tables and functions.
+Apply `supabase/migrations/*.sql`. It creates the `vaults` table with row-level security, the `save_vault` RPC (optimistic concurrency) and `delete_my_account`, the `vault_images` table for encrypted images, the `assistant_*` tables and functions, the data protection rules, and the reminder schedule (which needs the `pg_cron` and `pg_net` extensions).
 
 In **Authentication → URL Configuration**, set the Site URL to your deployed domain so confirmation emails link back to the app.
 
@@ -125,4 +150,5 @@ src/
 api/mcp.ts          Connection for AI assistants (MCP)
 extension/          Autofill extension (popup, page filling)
 supabase/migrations SQL schema
+supabase/functions  Sends reminder notifications
 ```

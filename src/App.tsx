@@ -13,6 +13,7 @@ import { clearCache, clearPending, saveCache, savePending } from './lib/localVau
 import { mergeVaults } from './lib/merge';
 import { lockNote, notesKey, unlockNote } from './lib/noteKey';
 import { applyAssistantChange, planNoteSync } from './lib/noteSync';
+import { refreshPush, turnOffPush } from './lib/push';
 import type { Unlocked } from './lib/unlock';
 import { openWithSession, sealVault, type Session } from './lib/vault';
 import type { VaultData } from './lib/types';
@@ -240,7 +241,8 @@ export default function App() {
     }
     await flush();
     if (dirtyRef.current) throw new Error('The note is in your vault but has not synced yet. Connect to the internet and move it again.');
-    await cloud.eraseAssistantItem(item.id);
+    await cloud.updateAssistantItem(item.id, { deleted_at: new Date().toISOString() });
+    await cloud.eraseAssistantItems([item.id]);
   };
 
   /**
@@ -279,7 +281,8 @@ export default function App() {
     setStatus(u.offline ? 'offline' : 'synced');
     setLockMessage('');
     if (u.unsaved || cleaned !== u.data) update(cleaned);
-    if (!u.offline) u.cloud.deleteUnusedImages(new Set(cleaned.entries.flatMap((e) => e.images.map((i) => i.id)))).catch(() => {});
+    if (!u.offline) u.cloud.tidyImages(new Set(cleaned.entries.flatMap((e) => e.images.map((i) => i.id)))).catch(() => {});
+    if (!u.offline) refreshPush(u.cloud, u.email);
     if (!u.offline) enqueue(() => collectDrops().then(() => syncNotesRef.current())).catch(() => {});
   };
 
@@ -340,6 +343,7 @@ export default function App() {
 
   /** Take a user off this device: session, offline copy and biometric unlock. Their account is not affected. */
   const forget = async (target: string, cloud = openCloud(target)) => {
+    await turnOffPush(cloud, target);
     await cloud.signOut();
     await clearCache(target);
     disableBiometric(target);
@@ -389,11 +393,11 @@ export default function App() {
       if (dirtyRef.current) flush();
     });
 
-  const destroy = () =>
+  const destroy = (password: string) =>
     enqueue(async () => {
       const cloud = cloudRef.current;
       if (!cloud) return;
-      await cloud.deleteAccount();
+      await cloud.deleteAccount(password);
       dirtyRef.current = false;
       await clearPending(email);
       await forget(email, cloud);

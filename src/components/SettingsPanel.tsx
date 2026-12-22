@@ -8,6 +8,8 @@ import { entriesFromCsv, withoutDuplicates } from '../lib/importCsv';
 import { isVaultFile, newSession, openVaultFile, sealVault, type Session } from '../lib/vault';
 import { downloadJson, downloadText } from '../lib/download';
 import { Avatar } from './Avatar';
+import { BackupsPanel } from './BackupsPanel';
+import { NotificationsPanel } from './NotificationsPanel';
 import { StrengthMeter } from './StrengthMeter';
 import { useToast } from './Toast';
 
@@ -22,7 +24,7 @@ interface Props {
   session: Session;
   onChange: (d: VaultData) => void;
   onChangePassword: (s: Session, newPassword: string, currentPassword: string) => Promise<void>;
-  onDeleteAccount: () => Promise<void>;
+  onDeleteAccount: (password: string) => Promise<void>;
 }
 
 export function SettingsPanel({ onShareNotes, cloud, email, onLock, onSignOut, onAddUser, data, session, onChange, onChangePassword, onDeleteAccount }: Props) {
@@ -195,6 +197,7 @@ export function SettingsPanel({ onShareNotes, cloud, email, onLock, onSignOut, o
 
   // --- danger zone
   const [deleteText, setDeleteText] = useState('');
+  const [deletePw, setDeletePw] = useState('');
   const [deleting, setDeleting] = useState(false);
 
   return (
@@ -241,6 +244,8 @@ export function SettingsPanel({ onShareNotes, cloud, email, onLock, onSignOut, o
         )}
         {bioError && <p className="error" role="alert">{bioError}</p>}
       </section>
+
+      <NotificationsPanel cloud={cloud} email={email} />
 
       <section className="panel stack">
         <h2>Let assistants edit my notes</h2>
@@ -295,6 +300,8 @@ export function SettingsPanel({ onShareNotes, cloud, email, onLock, onSignOut, o
         {pwError && <p className="error" role="alert">{pwError}</p>}
         <div><button className="btn btn--primary" disabled={busy}>{busy ? 'Re-encrypting…' : 'Change password'}</button></div>
       </form>
+
+      <BackupsPanel cloud={cloud} data={data} session={session} onChange={onChange} />
 
       <section className="panel stack">
         <h2>Backup</h2>
@@ -385,11 +392,14 @@ export function SettingsPanel({ onShareNotes, cloud, email, onLock, onSignOut, o
         <label className="field"><span>Type <strong>DELETE</strong> to confirm</span>
           <input value={deleteText} onChange={(e) => setDeleteText(e.target.value)} />
         </label>
+        <label className="field"><span>Master password, to delete the account</span>
+          <input type="password" autoComplete="off" value={deletePw} onChange={(e) => setDeletePw(e.target.value)} />
+        </label>
         <div>
-          <button className="btn btn--danger" disabled={deleteText !== 'DELETE' || deleting}
+          <button className="btn btn--danger" disabled={deleteText !== 'DELETE' || !deletePw || deleting}
             onClick={async () => {
               setDeleting(true);
-              try { await onDeleteAccount(); } catch (err) { toast.show(err instanceof Error ? err.message : 'Delete failed'); setDeleting(false); }
+              try { await onDeleteAccount(deletePw); } catch (err) { toast.show(err instanceof Error ? err.message : 'Delete failed'); setDeleting(false); }
             }}>
             {deleting ? 'Deleting…' : 'Delete account'}
           </button>

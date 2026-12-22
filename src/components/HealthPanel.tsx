@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { breachCount } from '../lib/breach';
+import { ScoreRing } from './ScoreRing';
 import type { Health } from '../lib/health';
 import type { Entry } from '../lib/types';
 
@@ -67,7 +68,7 @@ export function HealthPanel({ entries, health, no2fa, breached, onBreached, onOp
       <div className="row-inline"><button className="btn" onClick={onOpenCodes}>Two-factor codes</button><button className="btn" onClick={onOpenGenerator}>Password generator</button></div>
       {score !== null && (
         <section className="panel score" data-level={score >= 80 ? 'good' : score >= 50 ? 'fair' : 'poor'}>
-          <strong className="score__number">{score}</strong>
+          <ScoreRing value={score} />
           <div><strong>Security score</strong><div className="muted small">Out of 100, from the passwords in this vault</div></div>
         </section>
       )}

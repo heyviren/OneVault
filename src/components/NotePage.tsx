@@ -114,13 +114,15 @@ export function NotePage({ cloud, note, isNew, notes, folders, clipboardClearSec
     const box = area.current;
     if (!box) return;
     const e = make(box.value, box.selectionStart, box.selectionEnd);
+    const result = applyEdit(box.value, e);
     box.focus();
     box.setSelectionRange(e.start, e.end);
     // Unlike setting the value, this keeps the browser's own undo working.
     const done = e.insert ? document.execCommand('insertText', false, e.insert) : e.start === e.end || document.execCommand('delete');
-    if (!done) type({ notes: applyEdit(box.value, e) });
+    if (!done) type({ notes: result });
     box.setSelectionRange(e.from, e.to);
-    requestAnimationFrame(() => box.setSelectionRange(e.from, e.to));
+    // On a slow device something may have been typed by then, and the cursor must stay after it.
+    requestAnimationFrame(() => { if (box.value === result) box.setSelectionRange(e.from, e.to); });
   };
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     const box = e.currentTarget;

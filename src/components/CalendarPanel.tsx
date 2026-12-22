@@ -20,6 +20,8 @@ export function CalendarPanel({ list, email, onOpenSettings }: { list: SharedLis
   useEffect(() => { reload(); }, [reload]);
   const [selected, setSelected] = useState(today);
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  // Changing the key replays the slide in the direction of travel.
+  const [slide, setSlide] = useState({ n: 0, by: 0 });
   const [adding, setAdding] = useState(false);
   const firstDay = useMemo(() => weekStart(), []);
   const days = useMemo(() => byDay(list.items ?? []), [list.items]);
@@ -34,7 +36,10 @@ export function CalendarPanel({ list, email, onOpenSettings }: { list: SharedLis
     setMonth(new Date(d.getFullYear(), d.getMonth(), 1));
     setAdding(false);
   };
-  const move = (by: number) => setMonth(new Date(month.getFullYear(), month.getMonth() + by, 1));
+  const move = (by: number) => {
+    setMonth(new Date(month.getFullYear(), month.getMonth() + by, 1));
+    setSlide({ n: slide.n + 1, by });
+  };
 
   return (
     <div className="page__inner">
@@ -46,7 +51,7 @@ export function CalendarPanel({ list, email, onOpenSettings }: { list: SharedLis
       </header>
       {list.error && <p className="error" role="alert">{list.error}</p>}
 
-      <div className="panel calendar">
+      <div key={slide.n} className={`panel calendar ${slide.by > 0 ? 'calendar--next' : slide.by < 0 ? 'calendar--prev' : ''}`}>
         {cells.slice(0, 7).map((d) => <div key={d.getDay()} className="calendar__weekday">{d.toLocaleDateString(undefined, { weekday: 'short' })}</div>)}
         {cells.map((d) => {
           const key = dayKey(d);

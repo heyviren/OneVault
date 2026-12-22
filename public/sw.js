@@ -1,6 +1,6 @@
 // Keeps the app itself available offline. Vault data never passes through here: it lives on another
 // origin (Supabase), and the encrypted offline copy is handled by the app.
-const CACHE = 'onevault-app-v1';
+const CACHE = 'onevault-app-v2';
 
 const assetsIn = (html) => [...html.matchAll(/(?:src|href)="(\/[^"]+)"/g)].map((m) => m[1]);
 
@@ -22,7 +22,8 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
+  const old = caches.keys().then((names) => Promise.all(names.filter((n) => n !== CACHE).map((n) => caches.delete(n))));
+  event.waitUntil(Promise.all([old, self.clients.claim()]));
 });
 
 self.addEventListener('fetch', (event) => {

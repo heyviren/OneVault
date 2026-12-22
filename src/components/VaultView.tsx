@@ -520,7 +520,7 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
             ) : inNotes && !shared.length && !picked ? (
               <NoteList notes={visible as NoteEntry[]} by={sort === 'name' ? null : sort === 'created' ? 'createdAt' : 'updatedAt'} query={query} selectedId={draft?.isNew ? null : selectedId} showFolder={!filter.startsWith('folder:')} onOpen={(id) => { setDraft(null); setSelectedId(id); }} />
             ) : (
-              <ul className="items">
+              <ul className="items" key={filter}>
                 {!picked && shared.map((i) => (
                   <li key={i.id}>
                     <button className="item" onClick={() => go(i.kind === 'reminder' ? 'calendar' : 'assistant')}>

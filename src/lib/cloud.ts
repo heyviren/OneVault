@@ -55,6 +55,36 @@ export interface ShareStatus {
   expires_at: string;
 }
 
+export interface EmergencyContact {
+  id: string;
+  name: string;
+  key_salt: string;
+  wait_days: number;
+  created_at: string;
+  requested_at: string | null;
+  opened_at: string | null;
+}
+
+export interface EmergencyStatus {
+  wait_days: number;
+  requested_at: string | null;
+  available_at: string | null;
+  ready: boolean;
+}
+
+/** Used by an emergency contact, without an account. */
+export async function emergencyCall<T>(fn: 'emergency_status' | 'emergency_request' | 'emergency_open', token: string): Promise<T> {
+  const res = await fetch(`${url}/rest/v1/rpc/${fn}`, {
+    method: 'POST',
+    headers: { apikey: key ?? '', 'content-type': 'application/json' },
+    body: JSON.stringify({ p_token: token }),
+  }).catch(() => null);
+  if (res?.status === 404) throw new Error('This link does not work. The owner may have removed it.');
+  if (res?.status === 403) throw new Error('The waiting time is not over, or the owner refused. Reload this page to see where things stand.');
+  if (!res?.ok) throw new OfflineError();
+  return res.json();
+}
+
 /** Used by people who open a link, without an account. Null when it is used up, expired or stopped. */
 export async function openShare(id: string): Promise<EncryptedPayload | null> {
   const res = await fetch(`${url}/rest/v1/rpc/open_share`, {
@@ -188,6 +218,34 @@ export function openCloud(rawEmail: string, { persist = true } = {}) {
     async removeShares(ids: string[]): Promise<void> {
       const { error } = await supabase.from('shares').delete().in('id', ids);
       if (error) throw new Error('Could not stop sharing. Check your connection and try again.');
+    },
+
+    // --- emergency access (see lib/emergency.ts)
+
+    async listEmergencyContacts(): Promise<EmergencyContact[]> {
+      const { data, error } = await supabase.from('emergency_contacts').select('id, name, key_salt, wait_days, created_at, requested_at, opened_at').order('created_at');
+      if (error) throw new Error('Could not load your emergency contacts. Check your connection.');
+      return data as EmergencyContact[];
+    },
+
+    async addEmergencyContact(contact: { id: string; name: string; token_hash: string; wrapped: EncryptedPayload; key_salt: string; wait_days: number }): Promise<void> {
+      const { error } = await supabase.from('emergency_contacts').insert(contact);
+      if (error) throw new Error(error.message.includes('too_many') ? 'You can have up to 5 emergency contacts.' : 'Could not add this person. Check your connection and try again.');
+    },
+
+    async rewrapEmergencyKey(id: string, wrapped: EncryptedPayload, keySalt: string): Promise<void> {
+      const { error } = await supabase.from('emergency_contacts').update({ wrapped, key_salt: keySalt }).eq('id', id);
+      if (error) throw new Error('Could not update emergency access.');
+    },
+
+    async refuseEmergency(id: string): Promise<void> {
+      const { error } = await supabase.rpc('emergency_refuse', { p_id: id });
+      if (error) throw new Error('Could not refuse the request. Check your connection and try again.');
+    },
+
+    async removeEmergencyContact(id: string): Promise<void> {
+      const { error } = await supabase.from('emergency_contacts').delete().eq('id', id);
+      if (error) throw new Error('Could not remove this person. Check your connection and try again.');
     },
 
     // --- notifications

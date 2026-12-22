@@ -1,6 +1,6 @@
 import type { DropKey } from './dropbox';
 
-export type EntryType = 'login' | 'card' | 'note' | 'identity' | 'bank';
+export type EntryType = 'login' | 'card' | 'note' | 'identity' | 'bank' | 'record';
 
 export interface CustomField {
   id: string;
@@ -38,6 +38,8 @@ interface BaseEntry {
   images: ImageRef[];
   /** Share links made for this item. */
   shares?: ShareRef[];
+  /** Set while the entry is archived: kept, but out of the lists, search, autofill and security check. */
+  archivedAt?: number;
   /** Set while the entry is in the trash. */
   deletedAt?: number;
 }
@@ -109,7 +111,21 @@ export interface BankEntry extends BaseEntry {
   pin: string;
 }
 
-export type Entry = LoginEntry | CardEntry | NoteEntry | IdentityEntry | BankEntry;
+/** Wi-Fi, software licences and other items that are a list of fields. See lib/records.ts. */
+export interface RecordEntry extends BaseEntry {
+  type: 'record';
+  kind: string;
+  fields: Record<string, string>;
+}
+
+export type Entry = LoginEntry | CardEntry | NoteEntry | IdentityEntry | BankEntry | RecordEntry;
+
+/** The secrets in one emergency contact's link. */
+export interface EmergencyKey {
+  id: string;
+  token: string;
+  key: string;
+}
 
 export interface VaultSettings {
   autoLockMinutes: number; // 0 = never
@@ -127,6 +143,8 @@ export interface VaultData {
   deleted: Record<string, number>;
   /** Keys that open notes assistants delivered to this vault, newest first. */
   dropKeys?: DropKey[];
+  /** Links given to emergency contacts, so they can be shown again and kept working. */
+  emergency?: EmergencyKey[];
 }
 
 export const DEFAULT_SETTINGS: VaultSettings = { autoLockMinutes: 5, clipboardClearSeconds: 30 };
@@ -148,5 +166,7 @@ export function emptyEntry(type: EntryType): Entry {
       return { ...base, type, fullName: '', birthDate: '', email: '', phone: '', address: '', documentType: '', documentNumber: '', documentExpiry: '' };
     case 'bank':
       return { ...base, type, bankName: '', accountHolder: '', accountNumber: '', routingCode: '', swift: '', pin: '' };
+    case 'record':
+      return { ...base, type, kind: 'wifi', fields: {} };
   }
 }

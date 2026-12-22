@@ -14,6 +14,10 @@ A zero-knowledge vault for your **passwords, payment cards, secure notes, identi
 - **End-to-end encryption:** AES-256-GCM, with the key derived from your master password via PBKDF2-SHA256 (600,000 iterations). Supabase only ever stores ciphertext.
 - **Sync across devices:** edits from different devices are merged per item (newest wins, deletions are kept as tombstones), with server-side revision checks so a stale device can't overwrite newer data.
 - **Notes that work like Apple Notes**: formatting, folding headings, checklists, tables, folders, pinning, date groups, links between notes, sketches, encrypted file attachments (up to 2.8 MB), sums, templates, Markdown import and export, printing, and earlier versions you can restore. Notes are stored as Markdown. Formatting is off for notes made before this feature, so their text stays exactly as typed.
+- **Emergency access:** give up to 5 trusted people a link. They can ask to read the vault, and get in only if you don't refuse within the waiting time you chose (1 to 30 days). The vault key is encrypted with a key that exists only in their link, after the `#`, and in your vault. Reading only, without photos and files.
+- **More item types:** Wi-Fi with a QR code to join, software licences, subscriptions, memberships, insurance, vehicles, medical records, crypto wallets, servers, API keys and SSH keys (Ed25519, created on the device).
+- **QR scanning** from a photo or screenshot for two-factor codes and Wi-Fi, and a page with all your two-factor codes.
+- **Archive** for items you want to keep out of the way, and **bulk actions** with undo.
 - **Share links** for people without OneVault: the copy is encrypted on the device, the key is only in the part of the link after `#` (browsers never send it), and the link can have a password, a limit on openings and an expiry of up to 30 days. Needs the `create_shares` migration.
 - **Logins, cards, secure notes, identities and bank accounts** with search (`/` or `Ctrl+K`), favourites, tags, sorting and custom fields.
 - **Two-factor codes:** store a site's 2FA key and get live TOTP codes.

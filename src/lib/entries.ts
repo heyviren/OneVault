@@ -1,4 +1,5 @@
 import { keepVersion, titleFor } from './notes';
+import { isSecret, recordKind } from './records';
 import type { Entry, VaultData } from './types';
 
 export const TRASH_DAYS = 30;
@@ -34,7 +35,7 @@ export function prepareForSave(entry: Entry, previous: Entry | undefined, now = 
 
 export function duplicateEntry(entry: Entry, now = Date.now()): Entry {
   const copy = {
-    ...entry, id: crypto.randomUUID(), title: `${entry.title} (copy)`, favorite: false, createdAt: now, updatedAt: now, shares: undefined,
+    ...entry, id: crypto.randomUUID(), title: `${entry.title} (copy)`, favorite: false, createdAt: now, updatedAt: now, shares: undefined, archivedAt: undefined,
     customFields: entry.customFields.map((f) => ({ ...f, id: crypto.randomUUID() })),
   };
   return copy.type === 'login' ? { ...copy, history: [] } : copy.type === 'note' ? { ...copy, versions: undefined } : copy;
@@ -73,6 +74,7 @@ export function searchText(e: Entry): string {
   if (e.type === 'card') parts.push(e.cardholder);
   if (e.type === 'identity') parts.push(e.fullName, e.email, e.phone, e.documentType);
   if (e.type === 'bank') parts.push(e.bankName, e.accountHolder);
+  if (e.type === 'record') parts.push(recordKind(e).label, ...recordKind(e).fields.filter((f) => !isSecret(f)).map((f) => e.fields[f.key] ?? ''));
   return parts.join(' ').toLowerCase();
 }
 

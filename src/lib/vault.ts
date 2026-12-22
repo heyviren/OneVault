@@ -51,5 +51,6 @@ function normalize(data: VaultData): VaultData {
     settings: { ...DEFAULT_SETTINGS, ...data.settings },
     deleted: data.deleted ?? {},
     ...(data.dropKeys && { dropKeys: data.dropKeys }),
+    ...(data.emergency && { emergency: data.emergency }),
   };
 }

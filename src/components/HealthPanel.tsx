@@ -3,7 +3,7 @@ import { breachCount } from '../lib/breach';
 import type { Health } from '../lib/health';
 import type { Entry } from '../lib/types';
 
-export type HealthFilter = 'weak' | 'reused' | 'old' | 'expiring' | 'breached' | 'no2fa';
+export type HealthFilter = 'weak' | 'reused' | 'old' | 'expiring' | 'breached' | 'no2fa' | 'insecure';
 
 interface Props {
   entries: Entry[];
@@ -13,9 +13,10 @@ interface Props {
   onBreached: (ids: Set<string>) => void;
   onOpen: (f: HealthFilter) => void;
   onOpenGenerator: () => void;
+  onOpenCodes: () => void;
 }
 
-export function HealthPanel({ entries, health, no2fa, breached, onBreached, onOpen, onOpenGenerator }: Props) {
+export function HealthPanel({ entries, health, no2fa, breached, onBreached, onOpen, onOpenGenerator, onOpenCodes }: Props) {
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState('');
 
@@ -23,7 +24,7 @@ export function HealthPanel({ entries, health, no2fa, breached, onBreached, onOp
     setError('');
     const byPassword = new Map<string, string[]>();
     for (const e of entries) {
-      if (e.type === 'login' && !e.deletedAt && e.password) byPassword.set(e.password, [...(byPassword.get(e.password) ?? []), e.id]);
+      if (e.type === 'login' && !e.deletedAt && !e.archivedAt && e.password) byPassword.set(e.password, [...(byPassword.get(e.password) ?? []), e.id]);
     }
     const found = new Set<string>();
     let done = 0;
@@ -40,7 +41,7 @@ export function HealthPanel({ entries, health, no2fa, breached, onBreached, onOp
     }
   };
 
-  const logins = entries.filter((e) => e.type === 'login' && !e.deletedAt && e.password);
+  const logins = entries.filter((e) => e.type === 'login' && !e.deletedAt && !e.archivedAt && e.password);
   // A login loses points for its worst problem only.
   const lost = logins.reduce((sum, { id }) => {
     if (breached?.has(id) || health.weak.has(id)) return sum + 1;
@@ -62,7 +63,8 @@ export function HealthPanel({ entries, health, no2fa, breached, onBreached, onOp
 
   return (
     <div className="page__inner">
-      <div className="health__row"><h1>Security check</h1><button className="btn" onClick={onOpenGenerator}>Password generator</button></div>
+      <div className="health__row"><h1>Security check</h1></div>
+      <div className="row-inline"><button className="btn" onClick={onOpenCodes}>Two-factor codes</button><button className="btn" onClick={onOpenGenerator}>Password generator</button></div>
       {score !== null && (
         <section className="panel score" data-level={score >= 80 ? 'good' : score >= 50 ? 'fair' : 'poor'}>
           <strong className="score__number">{score}</strong>
@@ -74,7 +76,8 @@ export function HealthPanel({ entries, health, no2fa, breached, onBreached, onOp
         {row('reused', 'Reused passwords', 'One leak exposes several accounts', health.reused.size)}
         {row('old', 'Old passwords', 'Not changed for over a year', health.old.size)}
         {row('no2fa', 'Two-factor codes available', 'These sites offer them, but none is saved here', no2fa.size)}
-        {row('expiring', 'Expiring cards and documents', 'Expired, or expiring within 60 days', health.expiring.size)}
+        {row('insecure', 'Unsafe websites', 'Saved with http, so passwords travel unprotected', health.insecure.size)}
+        {row('expiring', 'Expiring or renewing soon', 'Cards, documents, licences and subscriptions, within 60 days', health.expiring.size)}
       </section>
       <section className="panel stack">
         <h2>Known data breaches</h2>

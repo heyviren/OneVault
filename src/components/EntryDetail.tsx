@@ -5,17 +5,18 @@ import { cardBrand } from '../lib/cards';
 import { copySecret } from '../lib/clipboard';
 import { TRASH_DAYS } from '../lib/entries';
 import type { Health } from '../lib/health';
-import { expiryTime, safeHref } from '../lib/health';
+import { changePasswordUrl, expiryTime, safeHref } from '../lib/health';
 import { estimateStrength } from '../lib/password';
 import { Field } from './Field';
 import { Images } from './Images';
 import { NoteBody } from './NoteBody';
+import { RecordView } from './RecordFields';
 import { RichNote } from './RichNote';
 import { ShareDialog } from './ShareDialog';
 import { useToast } from './Toast';
 import { TotpField } from './TotpField';
-import { TYPE_META } from './typeMeta';
-import { Back, Copy, Eye, EyeOff, Share, Star, Tag, Trash, Warn } from './Icons';
+import { typeIcon, typeLabel } from './typeMeta';
+import { Archive, Back, Copy, Eye, EyeOff, Share, Star, Tag, Trash, Warn } from './Icons';
 
 interface Props {
   cloud: Cloud;
@@ -28,6 +29,7 @@ interface Props {
   onDelete: () => void;
   onRestore: () => void;
   onDuplicate: () => void;
+  onArchive: () => void;
   onShares: (shares: ShareRef[]) => void;
   onToggleLine: (line: number) => void;
   onToggleFavorite: () => void;
@@ -37,9 +39,11 @@ interface Props {
 const groupCard = (n: string) => n.replace(/\s/g, '').replace(/(.{4})/g, '$1 ').trim();
 const fmtDate = (t: number) => new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-export function EntryDetail({ cloud, entry, health, breached, clipboardClearSeconds, onEdit, onDelete, onRestore, onDuplicate, onShares, onToggleLine, onToggleFavorite, onBack }: Props) {
+export function EntryDetail({ cloud, entry, health, breached, clipboardClearSeconds, onEdit, onDelete, onRestore, onDuplicate, onArchive, onShares, onToggleLine, onToggleFavorite, onBack }: Props) {
   const [confirming, setConfirming] = useState(false);
-  const { label, Icon } = TYPE_META[entry.type];
+  const label = typeLabel(entry);
+  const Icon = typeIcon(entry);
+  const changeAt = entry.type === 'login' ? changePasswordUrl(entry.url) : null;
   const c = clipboardClearSeconds;
   const toast = useToast();
   const [revealed, setRevealed] = useState(false);
@@ -77,7 +81,7 @@ export function EntryDetail({ cloud, entry, health, breached, clipboardClearSeco
       )}
 
       {health.expiring.has(entry.id) && expires !== null && (
-        <div className="alert"><Warn /><div>{expires < Date.now() ? 'This has expired.' : `This expires on ${new Date(expires).toLocaleDateString(undefined, { dateStyle: 'medium' })}.`}</div></div>
+        <div className="alert"><Warn /><div>{expires < Date.now() ? 'The date on this has passed.' : `This expires or renews on ${new Date(expires).toLocaleDateString(undefined, { dateStyle: 'medium' })}.`}</div></div>
       )}
 
       {entry.type === 'login' && (breached || health.weak.has(entry.id) || health.reused.has(entry.id) || health.old.has(entry.id)) && (
@@ -88,7 +92,8 @@ export function EntryDetail({ cloud, entry, health, breached, clipboardClearSeco
             {health.weak.has(entry.id) && <div>This password is <strong>{estimateStrength(entry.password).label.toLowerCase()}</strong>.</div>}
             {health.reused.has(entry.id) && <div>This password is <strong>reused</strong> by other logins.</div>}
             {health.old.has(entry.id) && <div>This password is <strong>over a year old</strong>.</div>}
-            <button className="link" onClick={onEdit}>Change it now</button>
+            {changeAt && <><a className="link" href={changeAt} target="_blank" rel="noopener noreferrer">Open the site's password page</a> · </>}
+            <button className="link" onClick={onEdit}>Save a new one here</button>
           </div>
         </div>
       )}
@@ -133,6 +138,7 @@ export function EntryDetail({ cloud, entry, health, breached, clipboardClearSeco
             <Field label="PIN" value={entry.pin} secret clipboardClearSeconds={c} />
           </>
         )}
+        {entry.type === 'record' && <RecordView entry={entry} clipboardClearSeconds={c} />}
         {entry.customFields.map((f) => (
           <Field key={f.id} label={f.label || 'Custom field'} value={f.value} secret={f.secret} clipboardClearSeconds={c} />
         ))}
@@ -188,6 +194,7 @@ export function EntryDetail({ cloud, entry, health, breached, clipboardClearSeco
           <span className="row-inline">
             {!trashed && <button className="btn btn--ghost" onClick={() => setSharing(true)}><Share /> Share</button>}
             {!trashed && <button className="btn btn--ghost" onClick={onDuplicate}><Copy /> Duplicate</button>}
+            {!trashed && <button className="btn btn--ghost" onClick={onArchive}><Archive /> {entry.archivedAt ? 'Unarchive' : 'Archive'}</button>}
             <button className="btn btn--ghost danger" onClick={() => (trashed ? setConfirming(true) : onDelete())}><Trash /> {trashed ? 'Delete for good' : 'Delete'}</button>
           </span>
         )}

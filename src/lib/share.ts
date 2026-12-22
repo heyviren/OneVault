@@ -1,5 +1,6 @@
 import { cardBrand } from './cards';
 import { decryptJson, encryptJson, fromBase64, KDF_ITERATIONS, randomBytes, toBase64, type EncryptedPayload } from './crypto';
+import { isSecret, recordKind } from './records';
 import type { Entry } from './types';
 
 // Share links. The item is encrypted on this device with a key that exists only in the part of the link
@@ -35,6 +36,7 @@ export function shareable(e: Entry): SharedField[] {
     : e.type === 'card' ? [f('Cardholder', e.cardholder), f(cardBrand(e.number) || 'Card number', e.number, true), f('Expiry', e.expiry), f('Security code', e.cvv, true), f('PIN', e.pin, true)]
     : e.type === 'identity' ? [f('Full name', e.fullName), f('Email', e.email), f('Phone', e.phone), f('Date of birth', e.birthDate), f('Address', e.address), f('Document type', e.documentType), f('Document number', e.documentNumber, true), f('Document expiry', e.documentExpiry)]
     : e.type === 'bank' ? [f('Bank', e.bankName), f('Account holder', e.accountHolder), f('Account number', e.accountNumber, true), f('IFSC / routing / sort code', e.routingCode), f('SWIFT / BIC', e.swift), f('PIN', e.pin, true)]
+    : e.type === 'record' ? recordKind(e).fields.map((x) => f(x.label, e.fields[x.key] ?? '', isSecret(x)))
     : [];
   return [...own, ...e.customFields.map((c) => f(c.label || 'Custom field', c.value, c.secret))].filter((x) => x.value);
 }

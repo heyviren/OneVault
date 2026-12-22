@@ -7,6 +7,7 @@ import { disableBiometric } from './lib/biometric';
 import { entryFromDrop, type AssistantItem } from './lib/assistant';
 import { ConflictError, openCloud, type Cloud } from './lib/cloud';
 import { newDropKey, openNote, type DropKey } from './lib/dropbox';
+import { wrapVaultKey } from './lib/emergency';
 import { purgeTrash } from './lib/entries';
 import { forgetImages } from './lib/images';
 import { clearCache, clearPending, saveCache, savePending } from './lib/localVault';
@@ -389,6 +390,10 @@ export default function App() {
           setSession(newSession);
           if (dataRef.current === snapshot) await clearPending(email);
           else dirtyRef.current = true;
+          // Keep emergency links working. If one fails, Settings and the vault list say so.
+          for (const contact of snapshot.emergency ?? []) {
+            await wrapVaultKey(contact, newPassword, newSession.kdf).then((w) => cloud.rewrapEmergencyKey(contact.id, w, newSession.kdf.salt)).catch(() => {});
+          }
           return;
         } catch (err) {
           if (err instanceof ConflictError && attempt < 3 && (await pullAndMerge())) continue;

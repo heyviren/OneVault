@@ -4,7 +4,7 @@ import { VaultView } from './components/VaultView';
 import { ToastProvider } from './components/Toast';
 import { forgetUser } from './lib/accounts';
 import { disableBiometric } from './lib/biometric';
-import { entryFromDrop } from './lib/assistant';
+import { entryFromDrop, type AssistantItem } from './lib/assistant';
 import { ConflictError, openCloud, type Cloud } from './lib/cloud';
 import { newDropKey, openNote } from './lib/dropbox';
 import { purgeTrash } from './lib/entries';
@@ -167,6 +167,20 @@ export default function App() {
     const key = dataRef.current?.dropKeys?.[0];
     if (dirtyRef.current || !key || !cloudRef.current) throw new Error('Connect to the internet and try again.');
     await cloudRef.current.publishDropKey(key.publicKey);
+  };
+
+  /** Move a shared note into the vault. The readable copy is erased only once the vault is saved. */
+  const moveToVault = async (item: AssistantItem) => {
+    const cloud = cloudRef.current;
+    const now = dataRef.current;
+    if (!cloud || !now) return;
+    if (!now.entries.some((e) => e.id === item.id)) {
+      const entry = entryFromDrop(item.id, { title: item.title, body: item.body, from: item.changed_by ?? '' });
+      update({ ...now, entries: [...now.entries, entry] });
+    }
+    await flush();
+    if (dirtyRef.current) throw new Error('The note is in your vault but has not synced yet. Connect to the internet and move it again.');
+    await cloud.eraseAssistantItem(item.id);
   };
 
   /**
@@ -339,6 +353,7 @@ export default function App() {
           onSignOut={logOut}
           onAddUser={addUser}
           onEnableDrops={enableDrops}
+          onMoveToVault={moveToVault}
           onChangePassword={changePassword}
           onDeleteAccount={destroy}
         />

@@ -8,7 +8,7 @@ A zero-knowledge vault for your **passwords, payment cards, secure notes, identi
 - **Face ID, Touch ID, fingerprint and Windows Hello** unlock (needs iOS 18, macOS 15, an up-to-date Windows 11, or Chrome on Android).
 - **Encrypted images** in notes and every other item.
 - **Installs like an app** on iPhone, iPad, Mac, Android and Windows, and opens without internet.
-- **Works with Claude and ChatGPT:** a separate list of notes and reminders they can read and change, plus one-way delivery of private notes into the vault.
+- **Works with Claude and ChatGPT:** notes they save go straight into the encrypted vault, and they can manage a separate list of reminders and shared notes.
 - **Autofill extension** for Safari, Chrome and Edge, plus export to Apple Passwords or Google Password Manager for filling inside apps.
 - **Security score**, two-factor suggestions, username and email alias generator, printable Emergency Kit.
 - **End-to-end encryption:** AES-256-GCM, with the key derived from your master password via PBKDF2-SHA256 (600,000 iterations). Supabase only ever stores ciphertext.
@@ -55,12 +55,13 @@ The **Assistant** page creates a connection link (`/mcp/<token>`) to add to Clau
 
 | Tool | Does |
 | --- | --- |
-| `list_items`, `add_note`, `add_reminder`, `update_item`, `delete_item` | Read and change the shared list. Deleted items can be restored for 30 days. |
-| `add_private_note` | Send a note to the encrypted vault. Assistants can't read it back. |
+| `add_note` | Save a note to the encrypted vault. Assistants can't read it back. |
+| `add_reminder`, `add_shared_note`, `list_items`, `update_item`, `delete_item` | Read and change the shared list. Deleted items can be restored for 30 days. |
 
 - **The shared list is not end-to-end encrypted.** The server and the assistant's provider can read it. The vault, images and account are out of reach: the token is only accepted by the `assistant_*` database functions.
 - **The link is a secret.** The database stores only its SHA-256 hash. It is part of the URL, so it can appear in Vercel's request logs. Disconnecting it in the app stops it at once.
-- **Private notes** are sealed on the server with the vault's public key (ECDH P-256, AES-256-GCM) before being stored. The assistant and the server function see the text while sending it; afterwards only the vault can open it.
+- **Vault notes** are sealed on the server with the vault's public key (ECDH P-256, AES-256-GCM) before being stored. The assistant and the server function see the text while sending it; afterwards only the vault can open it.
+- Reminders and shared notes are also shown in the vault list. **Move to Vault** encrypts a shared note and erases the readable copy.
 - Reminders show as overdue in the app but do not send notifications.
 
 ## Autofill extension

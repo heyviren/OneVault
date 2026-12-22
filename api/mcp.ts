@@ -39,8 +39,8 @@ function buildServer(token: string, assistant: string): McpServer {
     { name: 'OneVault', version: '1.0.0' },
     {
       instructions:
-        "Notes and reminders the user shares with assistants in OneVault. You cannot see the user's encrypted vault (passwords, cards, IDs, private notes). " +
-        'Never put passwords, card numbers or other secrets in the shared list, because it is not end-to-end encrypted. ' +
+        "Saves notes to the user's OneVault vault, and manages the reminders and shared notes the user lets assistants see. You cannot see the encrypted vault (passwords, cards, IDs, notes), including notes you added to it. " +
+        'Never put passwords, card numbers or other secrets in reminders or shared notes, because they are not end-to-end encrypted. ' +
         'Reminders do not send phone notifications by themselves; the user sees them in the app.',
     },
   );
@@ -82,7 +82,30 @@ function buildServer(token: string, assistant: string): McpServer {
 
   server.registerTool(
     'add_note',
-    { title: 'Add a note', description: 'Add a note to the shared list. Assistants can read it later.', inputSchema: { title, body: body.default('') }, annotations: write },
+    {
+      title: 'Add a note',
+      description:
+        "Save a note in the user's OneVault vault. Use this for every note unless the user asks for a shared one. The vault is encrypted and delivery is one-way: you cannot list, read, change or delete the note afterwards, so do not look for it with list_items.",
+      inputSchema: { title, body: body.default('') },
+      annotations: write,
+    },
+    (a) =>
+      safely(async () => {
+        const key = await rpc<JsonWebKey | null>(token, 'assistant_drop_key');
+        if (!key) throw new ToolError('The vault is not ready to receive notes yet. Ask the user to open the Assistant page in OneVault and create a new connection link.');
+        await rpc(token, 'assistant_drop', { p_sealed: await sealNote(key, { title: a.title, body: a.body, from: assistant }) });
+        return 'Saved. It appears in the OneVault vault, under Secure notes, within a minute of the app being open and unlocked.';
+      }),
+  );
+
+  server.registerTool(
+    'add_shared_note',
+    {
+      title: 'Add a shared note',
+      description: 'Add a note you can read and change later. It is not end-to-end encrypted. Use this only when the user asks for a shared note or a list you should keep updating; otherwise use add_note.',
+      inputSchema: { title, body: body.default('') },
+      annotations: write,
+    },
     (a) => safely(async () => ({ id: await rpc(token, 'assistant_add', { p_kind: 'note', p_title: a.title, p_body: a.body, p_due_at: null }) })),
   );
 
@@ -125,23 +148,6 @@ function buildServer(token: string, assistant: string): McpServer {
       annotations: { ...write, destructiveHint: true, idempotentHint: true },
     },
     (a) => safely(async () => mustExist(await rpc(token, 'assistant_update', { p_id: a.id, p_delete: true }), 'Deleted. The user can restore it for 30 days.')),
-  );
-
-  server.registerTool(
-    'add_private_note',
-    {
-      title: "Add a note to the private vault",
-      description: "Put a note in the user's private encrypted vault. This is one-way: no assistant can read, change or delete it afterwards. Use it only when the user asks for a private note.",
-      inputSchema: { title, body: body.default('') },
-      annotations: write,
-    },
-    (a) =>
-      safely(async () => {
-        const key = await rpc<JsonWebKey | null>(token, 'assistant_drop_key');
-        if (!key) throw new ToolError('Private notes are not ready yet. Ask the user to open OneVault once, then try again.');
-        await rpc(token, 'assistant_drop', { p_sealed: await sealNote(key, { title: a.title, body: a.body, from: assistant }) });
-        return 'Sealed. It appears in the private vault the next time the user opens OneVault.';
-      }),
   );
 
   return server;

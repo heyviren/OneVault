@@ -55,10 +55,12 @@ The **Assistant** page creates a connection link (`/mcp/<token>`) to add to Clau
 
 | Tool | Does |
 | --- | --- |
-| `add_note` | Save a note to the encrypted vault. Assistants can't read it back. |
+| `add_note` | Save a note to the encrypted vault. |
+| `list_notes`, `read_note`, `update_note`, `delete_note` | Read and change secure notes, only if the user turns on **Settings > Let assistants edit my notes**. |
 | `add_reminder`, `add_shared_note`, `list_items`, `update_item`, `delete_item` | Read and change the shared list. Deleted items can be restored for 30 days. |
 
 - **The shared list is not end-to-end encrypted.** The server and the assistant's provider can read it. The vault, images and account are out of reach: the token is only accepted by the `assistant_*` database functions.
+- **Editing vault notes is off by default.** When it is on, secure notes (never hidden ones, and no other item type, photos or custom fields) are copied to `assistant_notes`, encrypted with a notes-only key. Each link carries that key encrypted with its own token, so the database alone can't read them; the server function decrypts them in memory while handling a request, and the assistant's provider sees what its assistant opens. The version an assistant replaces or deletes goes to the trash. Turning it off erases the copies.
 - **The link is a secret.** The database stores only its SHA-256 hash. It is part of the URL, so it can appear in Vercel's request logs. Disconnecting it in the app stops it at once.
 - **Vault notes** are sealed on the server with the vault's public key (ECDH P-256, AES-256-GCM) before being stored. The assistant and the server function see the text while sending it; afterwards only the vault can open it.
 - Reminders and shared notes are also shown in the vault list. **Move to Vault** encrypts a shared note and erases the readable copy.
@@ -115,6 +117,8 @@ src/
   lib/images.ts     Image shrinking and encryption
   lib/match.ts      Which login belongs to which site
   lib/assistant.ts  Shared list, connection links
+  lib/noteKey.ts    Notes-only key for assistants
+  lib/noteSync.ts   Keeps shared notes and the vault in step
   lib/dropbox.ts    One-way encrypted delivery into the vault
   App.tsx           Session + sync engine
   components/       React UI

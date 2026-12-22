@@ -6,11 +6,13 @@ import { forgetUser } from './lib/accounts';
 import { disableBiometric } from './lib/biometric';
 import { entryFromDrop, type AssistantItem } from './lib/assistant';
 import { ConflictError, openCloud, type Cloud } from './lib/cloud';
-import { newDropKey, openNote } from './lib/dropbox';
+import { newDropKey, openNote, type DropKey } from './lib/dropbox';
 import { purgeTrash } from './lib/entries';
 import { forgetImages } from './lib/images';
 import { clearCache, clearPending, saveCache, savePending } from './lib/localVault';
 import { mergeVaults } from './lib/merge';
+import { lockNote, notesKey, unlockNote } from './lib/noteKey';
+import { applyAssistantChange, planNoteSync } from './lib/noteSync';
 import type { Unlocked } from './lib/unlock';
 import { openWithSession, sealVault, type Session } from './lib/vault';
 import type { VaultData } from './lib/types';
@@ -83,6 +85,9 @@ export default function App() {
     return true;
   }, [lock]);
 
+  /** Set below; the queue and the note sync call each other. */
+  const syncNotesRef = useRef<() => Promise<void>>(async () => {});
+
   const flush = useCallback(
     () =>
       enqueue(async () => {
@@ -117,6 +122,7 @@ export default function App() {
           }
         }
         setStatus('synced');
+        await syncNotesRef.current().catch(() => {});
       }),
     [enqueue, pullAndMerge],
   );
@@ -155,18 +161,72 @@ export default function App() {
     if (fresh.length) update({ ...now, entries: [...now.entries, ...fresh] });
   }, [update]);
 
+  /**
+   * When the user shares notes with assistants, keep the shared copies and the vault in step. Runs inside
+   * the queue and only once the vault is saved, so the copies never get ahead of it.
+   */
+  syncNotesRef.current = async () => {
+    const s = sessionRef.current;
+    const cloud = cloudRef.current;
+    const start = dataRef.current;
+    const dropKey = start?.dropKeys?.[0];
+    if (!s || !cloud || !start?.settings.shareNotes || !dropKey || dirtyRef.current) return;
+    const key = await notesKey(dropKey);
+    const plan = planNoteSync(start, await cloud.listSharedNotes());
+    const stillHere = () => sessionRef.current === s && !!dataRef.current?.settings.shareNotes;
+
+    for (const row of plan.pull) {
+      const stored = await cloud.getSharedNote(row.id);
+      if (!stored || Number(stored.edited_at) !== row.edited_at) continue; // changed again; next time
+      const note = row.deleted ? null : await unlockNote(key, row.id, stored).catch(() => undefined);
+      if (note === undefined) {
+        plan.erase.push(row.id); // unreadable: replaced by the vault's version next time
+        continue;
+      }
+      if (!stillHere()) return;
+      const now = dataRef.current!;
+      const next = applyAssistantChange(now, row, note);
+      if (next !== now) update(next);
+    }
+    for (const { note, replaces } of plan.push) {
+      const locked = await lockNote(key, { id: note.id, title: note.title, body: note.notes });
+      if (!stillHere()) return;
+      await cloud.putSharedNote(note.id, locked, note.updatedAt, replaces);
+    }
+    for (let i = 0; i < plan.erase.length; i += 50) {
+      if (!stillHere()) return;
+      await cloud.eraseSharedNotes(plan.erase.slice(i, i + 50));
+    }
+  };
+
+  const setNoteSharing = async (on: boolean) => {
+    const cloud = cloudRef.current;
+    if (!cloud) return;
+    if (on) await enableDrops();
+    else await cloud.setNoteSharing(false); // cut access first
+    const now = dataRef.current;
+    if (!now) return;
+    update({ ...now, settings: { ...now.settings, shareNotes: on, updatedAt: Date.now() } });
+    await flush();
+    if (on) {
+      if (dirtyRef.current) throw new Error('Connect to the internet and try again.');
+      await cloud.setNoteSharing(true);
+    } else await enqueue(() => cloud.eraseSharedNotes());
+  };
+
   /** Create the delivery key if needed. It must be safely in the synced vault before anyone can seal to it. */
-  const enableDrops = async () => {
-    if (!dataRef.current) return;
+  const enableDrops = async (): Promise<DropKey> => {
+    if (!dataRef.current) throw new Error('The vault is locked.');
     if (!dataRef.current.dropKeys?.length) {
       const key = await newDropKey();
-      if (!dataRef.current) return;
+      if (!dataRef.current) throw new Error('The vault is locked.');
       update({ ...dataRef.current, dropKeys: [key] });
     }
     await flush();
     const key = dataRef.current?.dropKeys?.[0];
     if (dirtyRef.current || !key || !cloudRef.current) throw new Error('Connect to the internet and try again.');
     await cloudRef.current.publishDropKey(key.publicKey);
+    return key;
   };
 
   /** Move a shared note into the vault. The readable copy is erased only once the vault is saved. */
@@ -220,7 +280,7 @@ export default function App() {
     setLockMessage('');
     if (u.unsaved || cleaned !== u.data) update(cleaned);
     if (!u.offline) u.cloud.deleteUnusedImages(new Set(cleaned.entries.flatMap((e) => e.images.map((i) => i.id)))).catch(() => {});
-    if (!u.offline) enqueue(collectDrops).catch(() => {});
+    if (!u.offline) enqueue(() => collectDrops().then(() => syncNotesRef.current())).catch(() => {});
   };
 
   // Pick up changes from other devices when the tab regains focus, and every minute.
@@ -228,7 +288,9 @@ export default function App() {
     if (!session) return;
     const sync = () =>
       enqueue(async () => {
-        if (await pullAndMerge()) await collectDrops().catch(() => {});
+        if (!(await pullAndMerge())) return;
+        await collectDrops().catch(() => {});
+        await syncNotesRef.current().catch(() => {});
       }).then(
         () => {
           if (dirtyRef.current) flush();
@@ -354,6 +416,7 @@ export default function App() {
           onAddUser={addUser}
           onEnableDrops={enableDrops}
           onMoveToVault={moveToVault}
+          onShareNotes={setNoteSharing}
           onChangePassword={changePassword}
           onDeleteAccount={destroy}
         />

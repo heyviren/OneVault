@@ -1,7 +1,9 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
+import type { EncryptedPayload } from '../src/lib/crypto.js';
 import { sealNote } from '../src/lib/dropbox.js';
+import { lockNote, unlockNote, unwrapNotesKey, type SharedNote } from '../src/lib/noteKey.js';
 
 // The connection AI assistants use (Model Context Protocol). It has no special access: it passes the
 // assistant's own link token to the database, which only accepts it for the assistant list and for
@@ -26,6 +28,23 @@ async function rpc<T>(token: string, name: string, args: Record<string, unknown>
   throw new ToolError('OneVault could not save that. Check the values and try again.');
 }
 
+const NOT_SHARED = 'The user has not let assistants read or edit their notes. They can turn it on in OneVault under Settings > Let assistants edit my notes.';
+const NEEDS_LINK = 'This connection was made before notes could be shared. Ask the user to create a new link on the Assistant page in OneVault and connect again.';
+
+interface OpenNote extends SharedNote {
+  editedAt: number;
+}
+
+/** Notes the user shares, decrypted for this request only. Null when sharing is off or this link has no key. */
+async function openNotes(token: string, id?: string): Promise<{ key: CryptoKey; notes: OpenNote[] } | { key: null; reason: string }> {
+  const res = await rpc<{ shared: boolean; key?: EncryptedPayload | null; notes?: (EncryptedPayload & { id: string; edited_at: number })[] }>(token, 'assistant_notes_read', { p_id: id ?? null });
+  if (!res.shared) return { key: null, reason: NOT_SHARED };
+  const key = res.key ? await unwrapNotesKey(token, res.key).catch(() => null) : null;
+  if (!key) return { key: null, reason: NEEDS_LINK };
+  const opened = await Promise.all((res.notes ?? []).map(async (n) => ({ ...(await unlockNote(key, n.id, n)), editedAt: n.edited_at })).map((p) => p.catch(() => null)));
+  return { key, notes: opened.filter((n) => n !== null) };
+}
+
 const title = z.string().trim().min(1).max(200);
 const body = z.string().max(20_000);
 const due = z
@@ -33,13 +52,14 @@ const due = z
   .regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/, 'Use ISO 8601 with a time zone, e.g. 2027-01-05T09:00:00+05:30')
   .refine((v) => !Number.isNaN(Date.parse(v)), 'Not a real date');
 const id = z.string().uuid().describe('Item id from list_items');
+const noteId = z.string().min(1).max(100).describe('Note id from list_notes');
 
 function buildServer(token: string, assistant: string): McpServer {
   const server = new McpServer(
     { name: 'OneVault', version: '1.0.0' },
     {
       instructions:
-        "Saves notes to the user's OneVault vault, and manages the reminders and shared notes the user lets assistants see. You cannot see the encrypted vault (passwords, cards, IDs, notes), including notes you added to it. " +
+        "Saves notes to the user's OneVault vault, and manages the reminders and shared notes the user lets assistants see. You can never see passwords, cards, IDs or hidden notes. You can read and edit the user's other notes only if they turned that on; list_notes tells you. " +
         'Never put passwords, card numbers or other secrets in reminders or shared notes, because they are not end-to-end encrypted. ' +
         'Reminders do not send phone notifications by themselves; the user sees them in the app.',
     },
@@ -85,16 +105,97 @@ function buildServer(token: string, assistant: string): McpServer {
     {
       title: 'Add a note',
       description:
-        "Save a note in the user's OneVault vault. Use this for every note unless the user asks for a shared one. The vault is encrypted and delivery is one-way: you cannot list, read, change or delete the note afterwards, so do not look for it with list_items.",
+        "Save a note in the user's OneVault vault. Use this for every note unless the user asks for a shared one. You can read and change it later with list_notes, read_note and update_note only if the user lets assistants edit their notes. It is never in list_items.",
       inputSchema: { title, body: body.default('') },
       annotations: write,
     },
     (a) =>
       safely(async () => {
+        const newId = crypto.randomUUID();
+        const access = await openNotes(token, newId);
+        if (access.key) {
+          const locked = await lockNote(access.key, { id: newId, title: a.title, body: a.body });
+          await rpc(token, 'assistant_notes_write', { p_id: newId, p_iv: locked.iv, p_data: locked.data, p_expected: null });
+          return { id: newId, status: 'Saved to the vault.' };
+        }
         const key = await rpc<JsonWebKey | null>(token, 'assistant_drop_key');
         if (!key) throw new ToolError('The vault is not ready to receive notes yet. Ask the user to open the Assistant page in OneVault and create a new connection link.');
         await rpc(token, 'assistant_drop', { p_sealed: await sealNote(key, { title: a.title, body: a.body, from: assistant }) });
         return 'Saved. It appears in the OneVault vault, under Secure notes, within a minute of the app being open and unlocked.';
+      }),
+  );
+
+  const oneNote = async (wanted: string) => {
+    const access = await openNotes(token, wanted);
+    if (!access.key) throw new ToolError(access.reason);
+    const note = access.notes[0];
+    if (!note) throw new ToolError('There is no note with that id that you can open. Call list_notes to get current ids.');
+    return { key: access.key, note };
+  };
+  const mustSave = (saved: boolean) => {
+    if (!saved) throw new ToolError('The note was changed by someone else just now. Read it again, then retry.');
+  };
+
+  server.registerTool(
+    'list_notes',
+    {
+      title: 'List vault notes',
+      description: "List the user's secure notes with the start of each. Works only if the user lets assistants edit their notes. Use read_note for the full text.",
+      inputSchema: { search: z.string().max(200).optional().describe('Only notes containing this text') },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    ({ search }) =>
+      safely(async () => {
+        const access = await openNotes(token);
+        if (!access.key) throw new ToolError(access.reason);
+        const q = search?.toLowerCase();
+        return access.notes
+          .filter((n) => !q || `${n.title} ${n.body}`.toLowerCase().includes(q))
+          .slice(0, 200)
+          .map((n) => ({ id: n.id, title: n.title, start: n.body.slice(0, 200) }));
+      }),
+  );
+
+  server.registerTool(
+    'read_note',
+    { title: 'Read a vault note', description: 'Read the full text of one secure note.', inputSchema: { id: noteId }, annotations: { readOnlyHint: true, openWorldHint: false } },
+    (a) =>
+      safely(async () => {
+        const { note } = await oneNote(a.id);
+        return { id: note.id, title: note.title, body: note.body };
+      }),
+  );
+
+  server.registerTool(
+    'update_note',
+    {
+      title: 'Edit a vault note',
+      description: 'Change the title or text of a secure note. body replaces the whole text, so read the note first and keep what should stay. The previous version is kept in the trash for 30 days.',
+      inputSchema: { id: noteId, title: title.optional(), body: z.string().max(60_000).optional() },
+      annotations: { ...write, destructiveHint: true, idempotentHint: true },
+    },
+    (a) =>
+      safely(async () => {
+        const { key, note } = await oneNote(a.id);
+        const locked = await lockNote(key, { id: note.id, title: a.title ?? note.title, body: a.body ?? note.body });
+        mustSave(await rpc(token, 'assistant_notes_write', { p_id: note.id, p_iv: locked.iv, p_data: locked.data, p_expected: note.editedAt }));
+        return 'Updated.';
+      }),
+  );
+
+  server.registerTool(
+    'delete_note',
+    {
+      title: 'Delete a vault note',
+      description: 'Move a secure note to the trash. The user can restore it for 30 days.',
+      inputSchema: { id: noteId },
+      annotations: { ...write, destructiveHint: true, idempotentHint: true },
+    },
+    (a) =>
+      safely(async () => {
+        const { note } = await oneNote(a.id);
+        mustSave(await rpc(token, 'assistant_notes_write', { p_id: note.id, p_iv: null, p_data: null, p_expected: note.editedAt }));
+        return 'Moved to the trash.';
       }),
   );
 

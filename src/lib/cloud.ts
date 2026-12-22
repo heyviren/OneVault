@@ -1,8 +1,9 @@
 import { createClient, isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { normalizeEmail } from './accounts';
 import type { AssistantItem, AssistantLink, ItemDraft } from './assistant';
-import { toBase64 } from './crypto';
+import { toBase64, type EncryptedPayload } from './crypto';
 import type { Sealed } from './dropbox';
+import type { NoteRow } from './noteSync';
 import { isVaultFile, type VaultFile } from './vault';
 
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
@@ -197,13 +198,13 @@ export function openCloud(rawEmail: string, { persist = true } = {}) {
     },
 
     async listAssistantLinks(): Promise<AssistantLink[]> {
-      const { data, error } = await supabase.from('assistant_links').select('id, name, created_at, last_used_at').order('created_at');
+      const { data, error } = await supabase.from('assistant_links').select('id, name, created_at, last_used_at, wrapped_key').order('created_at');
       if (error) throw assistantError();
       return data as AssistantLink[];
     },
 
-    async addAssistantLink(name: string, tokenHash: string): Promise<void> {
-      const { error } = await supabase.from('assistant_links').insert({ name, token_hash: tokenHash });
+    async addAssistantLink(name: string, tokenHash: string, wrappedKey: EncryptedPayload): Promise<void> {
+      const { error } = await supabase.from('assistant_links').insert({ name, token_hash: tokenHash, wrapped_key: wrappedKey });
       if (error) throw assistantError();
     },
 
@@ -214,6 +215,47 @@ export function openCloud(rawEmail: string, { persist = true } = {}) {
 
     async publishDropKey(publicKey: JsonWebKey): Promise<void> {
       const { error } = await supabase.from('assistant_keys').upsert({ public_key: publicKey }, { onConflict: 'user_id' });
+      if (error) throw assistantError();
+    },
+
+    // --- notes shared with assistants, encrypted with the notes-only key (see lib/noteKey.ts)
+
+    async setNoteSharing(on: boolean): Promise<void> {
+      const { error } = await supabase.from('assistant_keys').update({ share_notes: on }).not('user_id', 'is', null);
+      if (error) throw assistantError();
+    },
+
+    async listSharedNotes(): Promise<NoteRow[]> {
+      const rows: NoteRow[] = [];
+      for (;;) {
+        const { data, error } = await supabase
+          .from('assistant_notes')
+          .select('id, edited_at, changed_by, deleted')
+          .order('id')
+          .range(rows.length, rows.length + 999);
+        if (error) throw assistantError();
+        rows.push(...(data as NoteRow[]));
+        if (data.length < 1000) return rows;
+      }
+    },
+
+    async getSharedNote(id: string): Promise<(EncryptedPayload & { edited_at: number }) | null> {
+      const { data, error } = await supabase.from('assistant_notes').select('iv, data, edited_at').eq('id', id).maybeSingle();
+      if (error) throw assistantError();
+      return data;
+    },
+
+    /** Does nothing if the copy is no longer the version being replaced, so an assistant's edit is never lost. */
+    async putSharedNote(id: string, note: EncryptedPayload, editedAt: number, replaces: number | null): Promise<void> {
+      const row = { iv: note.iv, data: note.data, edited_at: editedAt };
+      const { error } = replaces === null
+        ? await supabase.from('assistant_notes').upsert({ id, ...row }, { onConflict: 'user_id,id', ignoreDuplicates: true })
+        : await supabase.from('assistant_notes').update({ ...row, changed_by: null, deleted: false }).eq('id', id).eq('edited_at', replaces);
+      if (error) throw assistantError();
+    },
+
+    async eraseSharedNotes(ids?: string[]): Promise<void> {
+      const { error } = await (ids ? supabase.from('assistant_notes').delete().in('id', ids) : supabase.from('assistant_notes').delete().neq('id', ''));
       if (error) throw assistantError();
     },
 

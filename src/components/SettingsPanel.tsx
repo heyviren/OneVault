@@ -14,6 +14,7 @@ import { useToast } from './Toast';
 interface Props {
   cloud: Cloud;
   email: string;
+  onShareNotes: (on: boolean) => Promise<void>;
   onLock: () => void;
   onSignOut: () => void;
   onAddUser: () => void;
@@ -24,7 +25,7 @@ interface Props {
   onDeleteAccount: () => Promise<void>;
 }
 
-export function SettingsPanel({ cloud, email, onLock, onSignOut, onAddUser, data, session, onChange, onChangePassword, onDeleteAccount }: Props) {
+export function SettingsPanel({ onShareNotes, cloud, email, onLock, onSignOut, onAddUser, data, session, onChange, onChangePassword, onDeleteAccount }: Props) {
   const toast = useToast();
   const setSetting = (k: keyof VaultData['settings'], v: number) => onChange({ ...data, settings: { ...data.settings, [k]: v, updatedAt: Date.now() } });
 
@@ -64,6 +65,25 @@ export function SettingsPanel({ cloud, email, onLock, onSignOut, onAddUser, data
       setBioError(biometricError(err));
     }
     setBioVerified('');
+  };
+
+  // --- notes shared with assistants
+  const notesShared = !!data.settings.shareNotes;
+  const [askShare, setAskShare] = useState(false);
+  const [shareBusy, setShareBusy] = useState(false);
+  const [shareError, setShareError] = useState('');
+
+  const shareNotes = async (on: boolean) => {
+    setShareError('');
+    setShareBusy(true);
+    try {
+      await onShareNotes(on);
+      toast.show(on ? 'Assistants can edit your notes' : 'Notes are private again');
+    } catch (err) {
+      setShareError((err as Error).message);
+    }
+    setAskShare(false);
+    setShareBusy(false);
   };
 
   // --- unencrypted export for the phone's own autofill
@@ -220,6 +240,26 @@ export function SettingsPanel({ cloud, email, onLock, onSignOut, onAddUser, data
           </form>
         )}
         {bioError && <p className="error" role="alert">{bioError}</p>}
+      </section>
+
+      <section className="panel stack">
+        <h2>Let assistants edit my notes</h2>
+        <p className="small muted">Claude or ChatGPT can then read, change and delete your secure notes. Passwords, cards, identities, bank accounts, photos and notes set to stay hidden are never shared.</p>
+        {notesShared ? (
+          <>
+            <p>On for connected assistants</p>
+            <button className="btn" onClick={() => shareNotes(false)} disabled={shareBusy}>{shareBusy ? 'Turning off…' : 'Turn off sharing'}</button>
+          </>
+        ) : askShare ? (
+          <>
+            <p className="notice">The AI company will be able to read these notes when its assistant opens them. If any note holds a password or PIN, set that note to stay hidden first.</p>
+            <div className="row-inline">
+              <button className="btn btn--primary" onClick={() => shareNotes(true)} disabled={shareBusy}>{shareBusy ? 'Turning on…' : 'Allow'}</button>
+              <button className="btn" onClick={() => setAskShare(false)} disabled={shareBusy}>Cancel</button>
+            </div>
+          </>
+        ) : <button className="btn" onClick={() => setAskShare(true)}>Turn on sharing</button>}
+        {shareError && <p className="error" role="alert">{shareError}</p>}
       </section>
 
       <section className="panel stack">

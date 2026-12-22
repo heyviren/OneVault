@@ -3,6 +3,7 @@ import { deleteForever, duplicateEntry, parseNoteLines, prepareForSave, searchTe
 import type { Entry, EntryType, VaultData } from '../lib/types';
 import { emptyEntry } from '../lib/types';
 import type { Session } from '../lib/vault';
+import type { DropKey } from '../lib/dropbox';
 import type { Cloud } from '../lib/cloud';
 import { missingTwoFactor } from '../lib/twofa';
 import type { SyncStatus } from '../App';
@@ -51,7 +52,8 @@ interface Props {
   onLock: () => void;
   onSignOut: () => void;
   onAddUser: () => void;
-  onEnableDrops: () => Promise<void>;
+  onEnableDrops: () => Promise<DropKey>;
+  onShareNotes: (on: boolean) => Promise<void>;
   onMoveToVault: (item: AssistantItem) => Promise<void>;
   onChangePassword: (s: Session, newPassword: string, currentPassword: string) => Promise<void>;
   onDeleteAccount: () => Promise<void>;
@@ -59,7 +61,7 @@ interface Props {
 
 const STATUS_LABEL: Record<SyncStatus, string> = { synced: 'Synced', saving: 'Saving…', offline: 'Offline · will retry' };
 
-export function VaultView({ cloud, data, session, email, status, onChange, onLock, onSignOut, onAddUser, onEnableDrops, onMoveToVault, onChangePassword, onDeleteAccount }: Props) {
+export function VaultView({ cloud, data, session, email, status, onChange, onLock, onSignOut, onAddUser, onEnableDrops, onMoveToVault, onShareNotes, onChangePassword, onDeleteAccount }: Props) {
   const [page, setPage] = useState<Page>('vault');
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
@@ -260,12 +262,12 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
       )}
       {page === 'assistant' && (
         <section className="page">
-          <AssistantPanel cloud={cloud} items={assistant.items} loadError={assistant.error} reload={assistant.reload} onEnableDrops={onEnableDrops} onMoveToVault={onMoveToVault} />
+          <AssistantPanel cloud={cloud} items={assistant.items} loadError={assistant.error} reload={assistant.reload} onEnableDrops={onEnableDrops} onMoveToVault={onMoveToVault} notesShared={!!data.settings.shareNotes} onOpenSettings={() => go('settings')} />
         </section>
       )}
       {page === 'settings' && (
         <section className="page">
-          <SettingsPanel cloud={cloud} email={email} onLock={onLock} onSignOut={onSignOut} onAddUser={onAddUser} data={data} session={session} onChange={onChange} onChangePassword={onChangePassword} onDeleteAccount={onDeleteAccount} />
+          <SettingsPanel onShareNotes={onShareNotes} cloud={cloud} email={email} onLock={onLock} onSignOut={onSignOut} onAddUser={onAddUser} data={data} session={session} onChange={onChange} onChangePassword={onChangePassword} onDeleteAccount={onDeleteAccount} />
         </section>
       )}
 

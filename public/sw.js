@@ -1,6 +1,6 @@
 // Keeps the app itself available offline. Vault data never passes through here: it lives on another
 // origin (Supabase), and the encrypted offline copy is handled by the app.
-const CACHE = 'onevault-app-v2';
+const CACHE = 'onevault-app-v3';
 
 const assetsIn = (html) => [...html.matchAll(/(?:src|href)="(\/[^"]+)"/g)].map((m) => m[1]);
 

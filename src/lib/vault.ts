@@ -50,5 +50,6 @@ function normalize(data: VaultData): VaultData {
     entries: (data.entries ?? []).map((e) => ({ ...emptyEntry(e.type), ...e }) as Entry),
     settings: { ...DEFAULT_SETTINGS, ...data.settings },
     deleted: data.deleted ?? {},
+    ...(data.dropKeys && { dropKeys: data.dropKeys }),
   };
 }

@@ -352,3 +352,7 @@ details[open] summary { margin-bottom: 14px; }
   .kit p { margin: 18pt 0; }
   .kit__line { height: 32pt; border-bottom: 1pt solid #000; }
 }
+
+/* ---------- assistant list ---------- */
+.assistant-item__title { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.assistant-item .notes { font-size: 0.95rem; }

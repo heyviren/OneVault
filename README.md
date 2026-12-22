@@ -8,6 +8,7 @@ A zero-knowledge vault for your **passwords, payment cards, secure notes, identi
 - **Face ID, Touch ID, fingerprint and Windows Hello** unlock (needs iOS 18, macOS 15, an up-to-date Windows 11, or Chrome on Android).
 - **Encrypted images** in notes and every other item.
 - **Installs like an app** on iPhone, iPad, Mac, Android and Windows, and opens without internet.
+- **Works with Claude and ChatGPT:** a separate list of notes and reminders they can read and change, plus one-way delivery of private notes into the vault.
 - **Autofill extension** for Safari, Chrome and Edge, plus export to Apple Passwords or Google Password Manager for filling inside apps.
 - **Security score**, two-factor suggestions, username and email alias generator, printable Emergency Kit.
 - **End-to-end encryption:** AES-256-GCM, with the key derived from your master password via PBKDF2-SHA256 (600,000 iterations). Supabase only ever stores ciphertext.
@@ -48,6 +49,20 @@ A passkey's PRF extension returns a secret only after the device has checked the
 
 Pictures are shrunk to 2000 px, stripped of metadata such as location, and encrypted on the device with a random key each. The keys live inside the vault; Supabase only stores ciphertext. Limits: 20 per item, 100 MB per user. Images no longer used by any item are removed from the server after 30 days.
 
+## AI assistants
+
+The **Assistant** page creates a connection link (`/mcp/<token>`) to add to Claude, ChatGPT or any other client as a remote MCP server with no sign-in. The assistant can then:
+
+| Tool | Does |
+| --- | --- |
+| `list_items`, `add_note`, `add_reminder`, `update_item`, `delete_item` | Read and change the shared list. Deleted items can be restored for 30 days. |
+| `add_private_note` | Send a note to the encrypted vault. Assistants can't read it back. |
+
+- **The shared list is not end-to-end encrypted.** The server and the assistant's provider can read it. The vault, images and account are out of reach: the token is only accepted by the `assistant_*` database functions.
+- **The link is a secret.** The database stores only its SHA-256 hash. It is part of the URL, so it can appear in Vercel's request logs. Disconnecting it in the app stops it at once.
+- **Private notes** are sealed on the server with the vault's public key (ECDH P-256, AES-256-GCM) before being stored. The assistant and the server function see the text while sending it; afterwards only the vault can open it.
+- Reminders show as overdue in the app but do not send notifications.
+
 ## Autofill extension
 
 ```bash
@@ -70,7 +85,7 @@ npm test
 
 ### Supabase
 
-Apply `supabase/migrations/*.sql`. It creates the `vaults` table with row-level security, the `save_vault` RPC (optimistic concurrency) and `delete_my_account`, and the `vault_images` table for encrypted images.
+Apply `supabase/migrations/*.sql`. It creates the `vaults` table with row-level security, the `save_vault` RPC (optimistic concurrency) and `delete_my_account`, the `vault_images` table for encrypted images, and the `assistant_*` tables and functions.
 
 In **Authentication → URL Configuration**, set the Site URL to your deployed domain so confirmation emails link back to the app.
 
@@ -98,8 +113,11 @@ src/
   lib/biometric.ts  Face ID, fingerprint, Windows Hello
   lib/images.ts     Image shrinking and encryption
   lib/match.ts      Which login belongs to which site
+  lib/assistant.ts  Shared list, connection links
+  lib/dropbox.ts    One-way encrypted delivery into the vault
   App.tsx           Session + sync engine
   components/       React UI
+api/mcp.ts          Connection for AI assistants (MCP)
 extension/          Autofill extension (popup, page filling)
 supabase/migrations SQL schema
 ```

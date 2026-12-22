@@ -1,0 +1,179 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import { z } from 'zod';
+import { sealNote } from '../src/lib/dropbox.js';
+
+// The connection AI assistants use (Model Context Protocol). It has no special access: it passes the
+// assistant's own link token to the database, which only accepts it for the assistant list and for
+// one-way drops. It cannot read the vault.
+
+declare const process: { env: Record<string, string | undefined> };
+
+class ToolError extends Error {}
+
+async function rpc<T>(token: string, name: string, args: Record<string, unknown> = {}): Promise<T> {
+  const key = process.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? '';
+  const res = await fetch(`${process.env.VITE_SUPABASE_URL}/rest/v1/rpc/${name}`, {
+    method: 'POST',
+    headers: { apikey: key, 'content-type': 'application/json' },
+    body: JSON.stringify({ p_token: token, ...args }),
+  });
+  const text = await res.text();
+  if (res.ok) return (text ? JSON.parse(text) : undefined) as T;
+  if (res.status === 401) throw new ToolError('This OneVault link has been disconnected. Ask the user to connect again from the Assistant page.');
+  if (text.includes('list_full')) throw new ToolError('The list is full (1000 items). Ask the user to clear some.');
+  if (text.includes('inbox_full')) throw new ToolError('Too many private notes are waiting. Ask the user to open OneVault so it can collect them.');
+  throw new ToolError('OneVault could not save that. Check the values and try again.');
+}
+
+const title = z.string().trim().min(1).max(200);
+const body = z.string().max(20_000);
+const due = z
+  .string()
+  .regex(/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/, 'Use ISO 8601 with a time zone, e.g. 2027-01-05T09:00:00+05:30')
+  .refine((v) => !Number.isNaN(Date.parse(v)), 'Not a real date');
+const id = z.string().uuid().describe('Item id from list_items');
+
+function buildServer(token: string, assistant: string): McpServer {
+  const server = new McpServer(
+    { name: 'OneVault', version: '1.0.0' },
+    {
+      instructions:
+        "Notes and reminders the user shares with assistants in OneVault. You cannot see the user's encrypted vault (passwords, cards, IDs, private notes). " +
+        'Never put passwords, card numbers or other secrets in the shared list, because it is not end-to-end encrypted. ' +
+        'Reminders do not send phone notifications by themselves; the user sees them in the app.',
+    },
+  );
+
+  const reply = (value: unknown) => ({ content: [{ type: 'text' as const, text: typeof value === 'string' ? value : JSON.stringify(value) }] });
+  const safely = async (work: () => Promise<unknown>) => {
+    try {
+      return reply(await work());
+    } catch (err) {
+      return { ...reply(err instanceof ToolError ? err.message : 'OneVault is unavailable right now. Try again later.'), isError: true };
+    }
+  };
+  const mustExist = (found: boolean, done: string) => {
+    if (!found) throw new ToolError('There is no item with that id. Call list_items to get current ids.');
+    return done;
+  };
+
+  server.registerTool(
+    'list_items',
+    {
+      title: 'List notes and reminders',
+      description: "List the user's shared notes and reminders, soonest first.",
+      inputSchema: {
+        kind: z.enum(['note', 'reminder']).optional(),
+        include_done: z.boolean().default(false),
+        search: z.string().max(200).optional().describe('Only items containing this text'),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    ({ kind, include_done, search }) =>
+      safely(async () => {
+        const items = await rpc<{ kind: string; title: string; body: string; done: boolean }[]>(token, 'assistant_list');
+        const q = search?.toLowerCase();
+        return items.filter((i) => (!kind || i.kind === kind) && (include_done || !i.done) && (!q || `${i.title} ${i.body}`.toLowerCase().includes(q)));
+      }),
+  );
+
+  const write = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
+
+  server.registerTool(
+    'add_note',
+    { title: 'Add a note', description: 'Add a note to the shared list. Assistants can read it later.', inputSchema: { title, body: body.default('') }, annotations: write },
+    (a) => safely(async () => ({ id: await rpc(token, 'assistant_add', { p_kind: 'note', p_title: a.title, p_body: a.body, p_due_at: null }) })),
+  );
+
+  server.registerTool(
+    'add_reminder',
+    {
+      title: 'Add a reminder',
+      description: "Add a reminder to the shared list. Use the user's own time zone for the due time.",
+      inputSchema: { title, due_at: due.optional().describe('When it is due, ISO 8601 with a time zone'), body: body.default('') },
+      annotations: write,
+    },
+    (a) => safely(async () => ({ id: await rpc(token, 'assistant_add', { p_kind: 'reminder', p_title: a.title, p_body: a.body, p_due_at: a.due_at ?? null }) })),
+  );
+
+  server.registerTool(
+    'update_item',
+    {
+      title: 'Edit a note or reminder',
+      description: 'Change a shared item, or tick it off with done. Only the values you pass are changed; body replaces the whole text.',
+      inputSchema: { id, title: title.optional(), body: body.optional(), due_at: due.nullable().optional().describe('null removes the due time'), done: z.boolean().optional() },
+      annotations: { ...write, destructiveHint: true, idempotentHint: true },
+    },
+    (a) =>
+      safely(async () =>
+        mustExist(
+          await rpc(token, 'assistant_update', {
+            p_id: a.id, p_title: a.title ?? null, p_body: a.body ?? null, p_due_at: a.due_at ?? null, p_clear_due: a.due_at === null, p_done: a.done ?? null,
+          }),
+          'Updated.',
+        ),
+      ),
+  );
+
+  server.registerTool(
+    'delete_item',
+    {
+      title: 'Delete a note or reminder',
+      description: 'Delete a shared item. The user can restore it in the app for 30 days.',
+      inputSchema: { id },
+      annotations: { ...write, destructiveHint: true, idempotentHint: true },
+    },
+    (a) => safely(async () => mustExist(await rpc(token, 'assistant_update', { p_id: a.id, p_delete: true }), 'Deleted. The user can restore it for 30 days.')),
+  );
+
+  server.registerTool(
+    'add_private_note',
+    {
+      title: "Add a note to the private vault",
+      description: "Put a note in the user's private encrypted vault. This is one-way: no assistant can read, change or delete it afterwards. Use it only when the user asks for a private note.",
+      inputSchema: { title, body: body.default('') },
+      annotations: write,
+    },
+    (a) =>
+      safely(async () => {
+        const key = await rpc<JsonWebKey | null>(token, 'assistant_drop_key');
+        if (!key) throw new ToolError('Private notes are not ready yet. Ask the user to open OneVault once, then try again.');
+        await rpc(token, 'assistant_drop', { p_sealed: await sealNote(key, { title: a.title, body: a.body, from: assistant }) });
+        return 'Sealed. It appears in the private vault the next time the user opens OneVault.';
+      }),
+  );
+
+  return server;
+}
+
+const fail = (status: number, message: string) =>
+  Response.json({ jsonrpc: '2.0', id: null, error: { code: -32000, message } }, { status, headers: { 'cache-control': 'no-store' } });
+
+function tokenOf(request: Request): string {
+  const url = new URL(request.url);
+  const bearer = /^Bearer (.+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
+  return bearer ?? url.searchParams.get('token') ?? /^\/mcp\/([^/]+)$/.exec(url.pathname)?.[1] ?? '';
+}
+
+export async function POST(request: Request): Promise<Response> {
+  const token = tokenOf(request);
+  if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return fail(401, 'Missing or malformed OneVault link.');
+  let assistant: string;
+  try {
+    assistant = await rpc<string>(token, 'assistant_check');
+  } catch (err) {
+    return err instanceof ToolError && err.message.includes('disconnected') ? fail(401, err.message) : fail(503, 'OneVault is unavailable right now.');
+  }
+  // Stateless: a fresh server for every request, so nothing is shared between users.
+  const server = buildServer(token, assistant);
+  const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+  await server.connect(transport);
+  const response = await transport.handleRequest(request);
+  response.headers.set('cache-control', 'no-store');
+  return response;
+}
+
+const notAllowed = () => new Response(null, { status: 405, headers: { allow: 'POST' } });
+export const GET = notAllowed;
+export const DELETE = notAllowed;

@@ -4,7 +4,9 @@ import { VaultView } from './components/VaultView';
 import { ToastProvider } from './components/Toast';
 import { forgetUser } from './lib/accounts';
 import { disableBiometric } from './lib/biometric';
+import { entryFromDrop } from './lib/assistant';
 import { ConflictError, openCloud, type Cloud } from './lib/cloud';
+import { newDropKey, openNote } from './lib/dropbox';
 import { purgeTrash } from './lib/entries';
 import { forgetImages } from './lib/images';
 import { clearCache, clearPending, saveCache, savePending } from './lib/localVault';
@@ -131,6 +133,43 @@ export default function App() {
   );
 
   /**
+   * Move notes delivered by assistants into the vault. A delivery is only deleted from the server on a
+   * later pass, once the vault that contains it has been saved there. Must run inside the queue.
+   */
+  const collectDrops = useCallback(async () => {
+    const s = sessionRef.current;
+    const cloud = cloudRef.current;
+    if (!s || !cloud || !dataRef.current?.dropKeys?.length) return;
+    const drops = await cloud.listDrops();
+    if (sessionRef.current !== s || !dataRef.current) return;
+    const has = (id: string, d: VaultData) => id in d.deleted || d.entries.some((e) => e.id === id);
+
+    const saved = dirtyRef.current ? [] : drops.filter((d) => has(d.id, dataRef.current!)).map((d) => d.id);
+    if (saved.length) await cloud.deleteDrops(saved);
+
+    const keys = dataRef.current?.dropKeys ?? [];
+    const opened = await Promise.all(drops.filter((d) => !saved.includes(d.id)).map(async (d) => entryFromDrop(d.id, await openNote(keys, d.sealed))));
+    if (sessionRef.current !== s || !dataRef.current) return;
+    const now = dataRef.current; // may have been edited while the notes were being opened
+    const fresh = opened.filter((e) => !has(e.id, now));
+    if (fresh.length) update({ ...now, entries: [...now.entries, ...fresh] });
+  }, [update]);
+
+  /** Create the delivery key if needed. It must be safely in the synced vault before anyone can seal to it. */
+  const enableDrops = async () => {
+    if (!dataRef.current) return;
+    if (!dataRef.current.dropKeys?.length) {
+      const key = await newDropKey();
+      if (!dataRef.current) return;
+      update({ ...dataRef.current, dropKeys: [key] });
+    }
+    await flush();
+    const key = dataRef.current?.dropKeys?.[0];
+    if (dirtyRef.current || !key || !cloudRef.current) throw new Error('Connect to the internet and try again.');
+    await cloudRef.current.publishDropKey(key.publicKey);
+  };
+
+  /**
    * Try to sync before the key is dropped. Edits that can't reach the server (e.g. offline) are kept on this
    * device, encrypted, and merged back in at the next unlock. Returns a message for the lock screen.
    */
@@ -167,6 +206,7 @@ export default function App() {
     setLockMessage('');
     if (u.unsaved || cleaned !== u.data) update(cleaned);
     if (!u.offline) u.cloud.deleteUnusedImages(new Set(cleaned.entries.flatMap((e) => e.images.map((i) => i.id)))).catch(() => {});
+    if (!u.offline) enqueue(collectDrops).catch(() => {});
   };
 
   // Pick up changes from other devices when the tab regains focus, and every minute.
@@ -174,7 +214,7 @@ export default function App() {
     if (!session) return;
     const sync = () =>
       enqueue(async () => {
-        await pullAndMerge();
+        if (await pullAndMerge()) await collectDrops().catch(() => {});
       }).then(
         () => {
           if (dirtyRef.current) flush();
@@ -191,7 +231,7 @@ export default function App() {
       window.removeEventListener('online', sync);
       clearInterval(timer);
     };
-  }, [session, enqueue, pullAndMerge, flush]);
+  }, [session, enqueue, pullAndMerge, collectDrops, flush]);
 
   // Warn before closing the tab with unsaved changes.
   useEffect(() => {
@@ -298,6 +338,7 @@ export default function App() {
           onLock={saveAndLock}
           onSignOut={logOut}
           onAddUser={addUser}
+          onEnableDrops={enableDrops}
           onChangePassword={changePassword}
           onDeleteAccount={destroy}
         />

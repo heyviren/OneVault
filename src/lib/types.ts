@@ -1,3 +1,5 @@
+import type { DropKey } from './dropbox';
+
 export type EntryType = 'login' | 'card' | 'note' | 'identity' | 'bank';
 
 export interface CustomField {
@@ -99,6 +101,8 @@ export interface VaultData {
   settings: VaultSettings;
   /** Tombstones: entry id -> deletion time, so deletions survive multi-device merges. */
   deleted: Record<string, number>;
+  /** Keys that open notes assistants delivered to this vault, newest first. */
+  dropKeys?: DropKey[];
 }
 
 export const DEFAULT_SETTINGS: VaultSettings = { autoLockMinutes: 5, clipboardClearSeconds: 30 };

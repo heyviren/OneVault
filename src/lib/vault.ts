@@ -47,7 +47,7 @@ export async function openVaultFile(file: VaultFile, password: string): Promise<
 function normalize(data: VaultData): VaultData {
   return {
     // Fill in fields that did not exist when an older version saved the entry.
-    entries: (data.entries ?? []).map((e) => ({ ...emptyEntry(e.type), ...e }) as Entry),
+    entries: (data.entries ?? []).map((e) => ({ ...emptyEntry(e.type), ...(e.type === 'note' && { rich: false }), ...e }) as Entry),
     settings: { ...DEFAULT_SETTINGS, ...data.settings },
     deleted: data.deleted ?? {},
     ...(data.dropKeys && { dropKeys: data.dropKeys }),

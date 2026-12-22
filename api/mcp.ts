@@ -142,7 +142,7 @@ function buildServer(token: string, assistant: string): McpServer {
       title: 'Add a note',
       description:
         "Save a note in the user's OneVault vault. Use this for every note unless the user asks for a shared one. You can read and change it later with list_notes, read_note and update_note only if the user lets assistants edit their notes. It is never in list_items.",
-      inputSchema: { title, body: body.default('') },
+      inputSchema: { title, body: body.default('').describe('Markdown: headings, lists, "- [ ]" checklists, tables, **bold**. Put anything that must stay exact in `backticks`') },
       annotations: write,
     },
     (a) =>
@@ -157,7 +157,7 @@ function buildServer(token: string, assistant: string): McpServer {
         const key = await rpc<JsonWebKey | null>(token, 'assistant_drop_key');
         if (!key) throw new ToolError('The vault is not ready to receive notes yet. Ask the user to open the Assistant page in OneVault and create a new connection link.');
         await rpc(token, 'assistant_drop', { p_sealed: await sealNote(key, { title: a.title, body: a.body, from: assistant }) });
-        return 'Saved. It appears in the OneVault vault, under Secure notes, within a minute of the app being open and unlocked.';
+        return 'Saved. It appears in the OneVault vault, under Notes, within a minute of the app being open and unlocked.';
       }),
   );
 

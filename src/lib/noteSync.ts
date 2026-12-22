@@ -60,7 +60,7 @@ export function applyAssistantChange(data: VaultData, row: NoteRow, note: Shared
   const entries = data.entries.map((e) => (e === old ? changed : e));
   if (changed.title !== old.title || changed.notes !== old.notes) {
     // The id is the same on every device, so two devices applying this change keep one copy.
-    entries.push({ ...old, id: `${old.id}:${old.updatedAt}`.slice(-100), title: `${old.title} (before ${row.changed_by} changed it)`, favorite: false, deletedAt: now, updatedAt: now });
+    entries.push({ ...old, id: `${old.id}:${old.updatedAt}`.slice(-100), title: `${old.title} (before ${row.changed_by} changed it)`, favorite: false, versions: undefined, shares: undefined, deletedAt: now, updatedAt: now });
   }
   return { ...data, entries };
 }

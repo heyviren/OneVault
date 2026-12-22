@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Entry } from '../lib/types';
+import type { Entry, ShareRef } from '../lib/types';
 import type { Cloud } from '../lib/cloud';
 import { cardBrand } from '../lib/cards';
 import { copySecret } from '../lib/clipboard';
@@ -10,10 +10,12 @@ import { estimateStrength } from '../lib/password';
 import { Field } from './Field';
 import { Images } from './Images';
 import { NoteBody } from './NoteBody';
+import { RichNote } from './RichNote';
+import { ShareDialog } from './ShareDialog';
 import { useToast } from './Toast';
 import { TotpField } from './TotpField';
 import { TYPE_META } from './typeMeta';
-import { Back, Copy, Eye, EyeOff, Star, Tag, Trash, Warn } from './Icons';
+import { Back, Copy, Eye, EyeOff, Share, Star, Tag, Trash, Warn } from './Icons';
 
 interface Props {
   cloud: Cloud;
@@ -26,6 +28,7 @@ interface Props {
   onDelete: () => void;
   onRestore: () => void;
   onDuplicate: () => void;
+  onShares: (shares: ShareRef[]) => void;
   onToggleLine: (line: number) => void;
   onToggleFavorite: () => void;
   onBack: () => void;
@@ -34,12 +37,13 @@ interface Props {
 const groupCard = (n: string) => n.replace(/\s/g, '').replace(/(.{4})/g, '$1 ').trim();
 const fmtDate = (t: number) => new Date(t).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
-export function EntryDetail({ cloud, entry, health, breached, clipboardClearSeconds, onEdit, onDelete, onRestore, onDuplicate, onToggleLine, onToggleFavorite, onBack }: Props) {
+export function EntryDetail({ cloud, entry, health, breached, clipboardClearSeconds, onEdit, onDelete, onRestore, onDuplicate, onShares, onToggleLine, onToggleFavorite, onBack }: Props) {
   const [confirming, setConfirming] = useState(false);
   const { label, Icon } = TYPE_META[entry.type];
   const c = clipboardClearSeconds;
   const toast = useToast();
   const [revealed, setRevealed] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const trashed = !!entry.deletedAt;
   const concealed = entry.type === 'note' && entry.concealed;
   const expires = expiryTime(entry);
@@ -145,7 +149,7 @@ export function EntryDetail({ cloud, entry, health, breached, clipboardClearSeco
                 <button className="icon-btn" onClick={copyNotes} aria-label="Copy note" title="Copy"><Copy /></button>
               </div>
             </div>
-            {concealed && !revealed ? <div className="mono">••••••••••••</div> : <NoteBody notes={entry.notes} onToggle={trashed ? undefined : onToggleLine} />}
+            {concealed && !revealed ? <div className="mono">••••••••••••</div> : entry.type === 'note' && entry.rich ? <RichNote notes={entry.notes} /> : <NoteBody notes={entry.notes} onToggle={trashed ? undefined : onToggleLine} />}
           </div>
         )}
         {entry.type === 'note' && !entry.notes && !entry.images.length && <p className="muted">This note is empty.</p>}
@@ -182,11 +186,13 @@ export function EntryDetail({ cloud, entry, health, breached, clipboardClearSeco
           </span>
         ) : (
           <span className="row-inline">
+            {!trashed && <button className="btn btn--ghost" onClick={() => setSharing(true)}><Share /> Share</button>}
             {!trashed && <button className="btn btn--ghost" onClick={onDuplicate}><Copy /> Duplicate</button>}
             <button className="btn btn--ghost danger" onClick={() => (trashed ? setConfirming(true) : onDelete())}><Trash /> {trashed ? 'Delete for good' : 'Delete'}</button>
           </span>
         )}
       </footer>
+      {sharing && <ShareDialog cloud={cloud} entry={entry} onShares={onShares} onClose={() => setSharing(false)} />}
     </article>
   );
 }

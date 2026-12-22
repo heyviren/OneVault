@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Cloud } from '../lib/cloud';
-import { imageUrl } from '../lib/images';
+import { imageUrl, saveFile } from '../lib/images';
 import type { ImageRef } from '../lib/types';
-import { Trash } from './Icons';
+import { File as FileIcon, Trash } from './Icons';
+import { useToast } from './Toast';
+
+const size = (n: number) => (n < 1_000_000 ? `${Math.max(1, Math.round(n / 1000))} KB` : `${(n / 1_000_000).toFixed(1)} MB`);
 
 function Thumb({ cloud, image, onOpen }: { cloud: Cloud; image: ImageRef; onOpen: (url: string) => void }) {
   const [url, setUrl] = useState('');
@@ -22,7 +25,7 @@ function Thumb({ cloud, image, onOpen }: { cloud: Cloud; image: ImageRef; onOpen
   return <button type="button" className="image" onClick={() => onOpen(url)} aria-label={`Open ${image.name}`}><img src={url} alt={image.name} /></button>;
 }
 
-/** Encrypted pictures: tap one to see it full size. Pass `onRemove` while editing. */
+/** Encrypted pictures and files: tap a picture to see it full size, or a file to save it. Pass `onRemove` while editing. */
 export function Images({ cloud, images, onRemove }: { cloud: Cloud; images: ImageRef[]; onRemove?: (id: string) => void }) {
   const [open, setOpen] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
@@ -31,17 +34,27 @@ export function Images({ cloud, images, onRemove }: { cloud: Cloud; images: Imag
     if (open) dialog.current?.showModal();
   }, [open]);
 
+  const toast = useToast();
   if (!images.length) return null;
+  const pictures = images.filter((i) => !i.file);
+  const files = images.filter((i) => i.file);
+  const save = (i: ImageRef) => saveFile(cloud, i).catch(() => toast.show('The file could not be opened. Check your connection.'));
   return (
     <>
-      <div className="images">
-        {images.map((i) => (
+      {files.map((i) => (
+        <div key={i.id} className="file">
+          <button type="button" className="file__open" onClick={() => save(i)} aria-label={`Save ${i.name}`}><FileIcon /> <span className="file__name">{i.name}</span> <span className="muted small">{size(i.file!.size)}</span></button>
+          {onRemove && <button type="button" className="icon-btn danger" onClick={() => onRemove(i.id)} aria-label={`Remove ${i.name}`} title="Remove"><Trash width={16} height={16} /></button>}
+        </div>
+      ))}
+      {pictures.length > 0 && <div className="images">
+        {pictures.map((i) => (
           <div key={i.id} className="images__cell">
             <Thumb cloud={cloud} image={i} onOpen={setOpen} />
             {onRemove && <button type="button" className="icon-btn images__remove" onClick={() => onRemove(i.id)} aria-label={`Remove ${i.name}`} title="Remove"><Trash width={16} height={16} /></button>}
           </div>
         ))}
-      </div>
+      </div>}
       {open && (
         <dialog ref={dialog} className="viewer" onClose={() => setOpen('')} onClick={() => dialog.current?.close()} aria-label="Image">
           <img src={open} alt="" />

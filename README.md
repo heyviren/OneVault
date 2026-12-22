@@ -13,6 +13,8 @@ A zero-knowledge vault for your **passwords, payment cards, secure notes, identi
 - **Security score**, two-factor suggestions, username and email alias generator, printable Emergency Kit.
 - **End-to-end encryption:** AES-256-GCM, with the key derived from your master password via PBKDF2-SHA256 (600,000 iterations). Supabase only ever stores ciphertext.
 - **Sync across devices:** edits from different devices are merged per item (newest wins, deletions are kept as tombstones), with server-side revision checks so a stale device can't overwrite newer data.
+- **Notes that work like Apple Notes**: formatting, folding headings, checklists, tables, folders, pinning, date groups, links between notes, sketches, encrypted file attachments (up to 2.8 MB), sums, templates, Markdown import and export, printing, and earlier versions you can restore. Notes are stored as Markdown. Formatting is off for notes made before this feature, so their text stays exactly as typed.
+- **Share links** for people without OneVault: the copy is encrypted on the device, the key is only in the part of the link after `#` (browsers never send it), and the link can have a password, a limit on openings and an expiry of up to 30 days. Needs the `create_shares` migration.
 - **Logins, cards, secure notes, identities and bank accounts** with search (`/` or `Ctrl+K`), favourites, tags, sorting and custom fields.
 - **Two-factor codes:** store a site's 2FA key and get live TOTP codes.
 - **Password history:** the last 10 passwords of each login are kept.

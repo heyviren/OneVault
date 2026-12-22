@@ -1,3 +1,4 @@
+import { keepVersion, titleFor } from './notes';
 import type { Entry, VaultData } from './types';
 
 export const TRASH_DAYS = 30;
@@ -15,6 +16,10 @@ export function prepareForSave(entry: Entry, previous: Entry | undefined, now = 
     tags: parseTags(entry.tags.join(',')),
     customFields: entry.customFields.filter((f) => f.label.trim() || f.value),
   };
+  if (entry.type === 'note') {
+    const versions = previous?.type === 'note' && previous.notes !== entry.notes ? keepVersion(previous, now) : entry.versions;
+    return { ...entry, ...base, title: titleFor(entry), folder: entry.folder.trim(), ...(versions?.length && { versions }) };
+  }
   if (entry.type !== 'login') return { ...entry, ...base };
 
   const old = previous?.type === 'login' ? previous : undefined;
@@ -29,10 +34,10 @@ export function prepareForSave(entry: Entry, previous: Entry | undefined, now = 
 
 export function duplicateEntry(entry: Entry, now = Date.now()): Entry {
   const copy = {
-    ...entry, id: crypto.randomUUID(), title: `${entry.title} (copy)`, favorite: false, createdAt: now, updatedAt: now,
+    ...entry, id: crypto.randomUUID(), title: `${entry.title} (copy)`, favorite: false, createdAt: now, updatedAt: now, shares: undefined,
     customFields: entry.customFields.map((f) => ({ ...f, id: crypto.randomUUID() })),
   };
-  return copy.type === 'login' ? { ...copy, history: [] } : copy;
+  return copy.type === 'login' ? { ...copy, history: [] } : copy.type === 'note' ? { ...copy, versions: undefined } : copy;
 }
 
 /** Split comma-separated tags, dropping blanks and case-insensitive duplicates. */
@@ -61,8 +66,9 @@ export function purgeTrash(data: VaultData, now = Date.now()): VaultData {
 
 /** Everything searchable about an entry. Secrets are deliberately left out. */
 export function searchText(e: Entry): string {
-  const parts = [e.title, ...e.tags, ...e.customFields.map((f) => (f.secret ? f.label : `${f.label} ${f.value}`))];
+  const parts = [e.title, ...e.tags, ...e.images.filter((i) => i.file).map((i) => i.name), ...e.customFields.map((f) => (f.secret ? f.label : `${f.label} ${f.value}`))];
   if (!(e.type === 'note' && e.concealed)) parts.push(e.notes);
+  if (e.type === 'note') parts.push(e.folder);
   if (e.type === 'login') parts.push(e.username, e.url);
   if (e.type === 'card') parts.push(e.cardholder);
   if (e.type === 'identity') parts.push(e.fullName, e.email, e.phone, e.documentType);

@@ -45,3 +45,12 @@ export const Face = (p: P) => <svg {...base(p)}><path d="M3 8V6a3 3 0 0 1 3-3h2M
 export const Users = (p: P) => <svg {...base(p)}><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.8a3.5 3.5 0 0 1 0 6.4M18.5 14.5A6.5 6.5 0 0 1 21.5 20" /></svg>;
 export const Photo = (p: P) => <svg {...base(p)}><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9.5" r="1.5" /><path d="m4 18 5-5 3 3 4-4 5 5" /></svg>;
 export const LogOut = (p: P) => <svg {...base(p)}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg>;
+export const Share = (p: P) => <svg {...base(p)}><path d="M12 15V3M8 7l4-4 4 4M7 11H5v10h14V11h-2" /></svg>;
+export const Dots = (p: P) => <svg {...base(p)}><circle cx="5" cy="12" r="1" fill="currentColor" /><circle cx="12" cy="12" r="1" fill="currentColor" /><circle cx="19" cy="12" r="1" fill="currentColor" /></svg>;
+export const Folder = (p: P) => <svg {...base(p)}><path d="M3 6a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" /></svg>;
+export const Pen = (p: P) => <svg {...base(p)}><path d="M4 20l1-5L16 4l4 4L9 19zM13 7l4 4" /></svg>;
+export const File = (p: P) => <svg {...base(p)}><path d="m20 11-8.5 8.5a5 5 0 0 1-7-7L13 4a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L14.5 7" /></svg>;
+export const Link = (p: P) => <svg {...base(p)}><path d="M10 14a4 4 0 0 0 5.7 0l4-4A4 4 0 0 0 14 4.3l-1 1M14 10a4 4 0 0 0-5.7 0l-4 4A4 4 0 0 0 10 19.7l1-1" /></svg>;
+export const Table = (p: P) => <svg {...base(p)}><rect x="3" y="4" width="18" height="16" rx="1" /><path d="M3 10h18M3 15h18M12 4v16" /></svg>;
+export const Checklist = (p: P) => <svg {...base(p)}><path d="m3 6 1.5 1.5L7 5M3 16l1.5 1.5L7 15M11 6h10M11 16h10" /></svg>;
+export const Bullets = (p: P) => <svg {...base(p)}><path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01" /></svg>;

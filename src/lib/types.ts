@@ -9,13 +9,20 @@ export interface CustomField {
   secret: boolean;
 }
 
-/** An encrypted image stored next to the vault. The key lives here, inside the vault. */
+/** An encrypted image or file stored next to the vault. The key lives here, inside the vault. */
 export interface ImageRef {
   id: string;
   key: string;
   name: string;
   width: number;
   height: number;
+  /** Set for files, which are downloaded instead of shown. */
+  file?: { size: number };
+}
+
+export interface ShareRef {
+  id: string;
+  createdAt: number;
 }
 
 interface BaseEntry {
@@ -29,6 +36,8 @@ interface BaseEntry {
   tags: string[];
   customFields: CustomField[];
   images: ImageRef[];
+  /** Share links made for this item. */
+  shares?: ShareRef[];
   /** Set while the entry is in the trash. */
   deletedAt?: number;
 }
@@ -59,10 +68,23 @@ export interface CardEntry extends BaseEntry {
   pin: string;
 }
 
+export interface NoteVersion {
+  title: string;
+  notes: string;
+  /** When this version was written, and when it was replaced. */
+  savedAt: number;
+  replacedAt: number;
+}
+
 export interface NoteEntry extends BaseEntry {
   type: 'note';
   /** Keep the text masked until it is explicitly revealed. */
   concealed: boolean;
+  /** Show Markdown as formatting. Off for older and imported notes, whose text may only look like Markdown. */
+  rich: boolean;
+  folder: string;
+  /** Earlier versions, newest first. */
+  versions?: NoteVersion[];
 }
 
 export interface IdentityEntry extends BaseEntry {
@@ -121,7 +143,7 @@ export function emptyEntry(type: EntryType): Entry {
     case 'card':
       return { ...base, type, cardholder: '', number: '', expiry: '', cvv: '', pin: '' };
     case 'note':
-      return { ...base, type, concealed: false };
+      return { ...base, type, concealed: false, rich: true, folder: '' };
     case 'identity':
       return { ...base, type, fullName: '', birthDate: '', email: '', phone: '', address: '', documentType: '', documentNumber: '', documentExpiry: '' };
     case 'bank':

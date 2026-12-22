@@ -37,6 +37,7 @@ export default function App() {
   const dirtyRef = useRef(false);
   const chain = useRef<Promise<void>>(Promise.resolve());
   const flushTimer = useRef<number>(undefined);
+  const dirtySince = useRef(0);
 
   const commitData = (d: VaultData) => {
     dataRef.current = d;
@@ -129,12 +130,16 @@ export default function App() {
   );
 
   const update = useCallback(
-    (next: VaultData) => {
+    (next: VaultData, typing = false) => {
+      if (!sessionRef.current) return; // locked meanwhile
       commitData(next);
+      if (!dirtyRef.current) dirtySince.current = Date.now();
       dirtyRef.current = true;
       setStatus('saving');
       window.clearTimeout(flushTimer.current);
-      flushTimer.current = window.setTimeout(() => flush(), 500);
+      // While someone types, save every few seconds instead of after every pause.
+      const wait = typing ? Math.max(0, Math.min(5_000, dirtySince.current + 20_000 - Date.now())) : 500;
+      flushTimer.current = window.setTimeout(() => flush(), wait);
     },
     [flush],
   );
@@ -301,7 +306,10 @@ export default function App() {
         },
         () => setStatus('offline'),
       );
-    const onVisible = () => document.visibilityState === 'visible' && sync();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') sync();
+      else if (dirtyRef.current) flush(); // phones may close the app at any time
+    };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', sync);
     const timer = window.setInterval(sync, 60_000);

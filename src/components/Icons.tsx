@@ -1,4 +1,4 @@
-import type { SVGProps } from 'react';
+import { useId, type SVGProps } from 'react';
 
 type P = SVGProps<SVGSVGElement>;
 const base = (props: P) => ({
@@ -6,14 +6,22 @@ const base = (props: P) => ({
   strokeWidth: 2, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true, ...props,
 });
 
-export const Logo = (p: P) => (
-  <svg {...base(p)} viewBox="0 0 64 64" stroke="none">
-    <rect width="64" height="64" rx="14" fill="#1b1812" />
-    <circle cx="32" cy="32" r="15" fill="none" stroke="#f6bd6a" strokeWidth="5" />
-    <circle cx="32" cy="32" r="4" fill="#fff1d6" />
-    <path d="M32 17v6M32 41v6M17 32h6M41 32h6" stroke="#f6bd6a" strokeWidth="4" strokeLinecap="round" />
-  </svg>
-);
+/** A padlock with a V on it. Its circles have radii of 34, 21 and 13, each about 1.618 times the next. */
+export const Logo = (p: P) => {
+  // Every copy needs its own gradient: one inside a hidden sidebar would not paint the others.
+  const gold = `gold${useId().replace(/\W/g, '')}`;
+  return (
+    <svg {...base(p)} viewBox="0 0 64 64" stroke="none">
+      <linearGradient id={gold} gradientUnits="userSpaceOnUse" x1="-34" y1="-48" x2="34" y2="47"><stop stopColor="#ffe3ab" /><stop offset="0.55" stopColor="#f6bd6a" /><stop offset="1" stopColor="#d98a2b" /></linearGradient>
+      <rect width="64" height="64" rx="14" fill="#1b1812" />
+      <g transform="translate(32 32.2) scale(0.486)">
+        <path d="M-17 -8V-27A17 17 0 0 1 17 -27V-8" fill="none" stroke={`url(#${gold})`} strokeWidth="8" />
+        <circle cy="13" r="34" fill={`url(#${gold})`} />
+        <path d="M-13.8 2.3 0 28 13.8 2.3" fill="none" stroke="#1b1812" strokeWidth="9.5" strokeLinecap="round" strokeLinejoin="round" />
+      </g>
+    </svg>
+  );
+};
 export const Key = (p: P) => <svg {...base(p)}><circle cx="7.5" cy="15.5" r="4.5" /><path d="m10.7 12.3 8.8-8.8M16 6l3 3M14 8l2 2" /></svg>;
 export const Card = (p: P) => <svg {...base(p)}><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M2 10h20M6 15h4" /></svg>;
 export const Note = (p: P) => <svg {...base(p)}><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" /><path d="M14 3v6h6M8 13h8M8 17h5" /></svg>;

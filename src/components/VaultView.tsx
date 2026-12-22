@@ -28,9 +28,9 @@ import { NotePage } from './NotePage';
 import { SettingsPanel } from './SettingsPanel';
 import { useToast } from './Toast';
 import { TYPE_META, typeIcon, typeLabel } from './typeMeta';
-import { Archive, Calendar, Checklist, Clock, Dice, File as FileIcon, Folder, Gear, Grid, Key, Lock, Logo, Plus, Search, Shield, Spark, Star, Tag, Trash, Users, Warn } from './Icons';
+import { Archive, Calendar, Checklist, Clock, Dice, File as FileIcon, Folder, Gear, Grid, Key, Lock, Logo, Plus, Refresh, Search, Shield, Spark, Star, Tag, Trash, Users, Warn } from './Icons';
 
-type Filter = 'all' | 'favorites' | 'archive' | 'trash' | EntryType | HealthFilter | 'todo' | 'files' | `tag:${string}` | `folder:${string}`;
+type Filter = 'all' | 'favorites' | 'archive' | 'trash' | EntryType | HealthFilter | 'todo' | 'files' | 'subscriptions' | `tag:${string}` | `folder:${string}`;
 type Page = 'vault' | 'calendar' | 'health' | 'assistant' | 'codes' | 'generator' | 'settings';
 type Sort = 'name' | 'updated' | 'created';
 
@@ -46,6 +46,17 @@ const HEALTH_TITLES: Record<HealthFilter, string> = {
   weak: 'Weak passwords', reused: 'Reused passwords', old: 'Old passwords', expiring: 'Expiring soon', breached: 'Breached passwords', no2fa: 'Two-factor codes available', insecure: 'Unsafe websites',
 };
 const TYPES = Object.keys(TYPE_META) as EntryType[];
+
+const isSubscription = (e: Entry) => e.type === 'record' && e.kind === 'subscription';
+
+/** Price and renewal date, for the list of subscriptions. */
+function subscriptionLine(e: Entry): string {
+  if (e.type !== 'record') return '';
+  const { price, renews } = e.fields;
+  const date = renews ? new Date(`${renews}T23:59:59`) : null;
+  const when = date && `${date.getTime() < Date.now() ? 'renewal date was' : 'renews'} ${date.toLocaleDateString(undefined, { dateStyle: 'medium' })}`;
+  return [price, when].filter(Boolean).join(' · ') || 'No price or renewal date';
+}
 
 function subtitle(e: Entry): string {
   switch (e.type) {
@@ -146,6 +157,7 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
     return c;
   }, [data.entries]);
 
+  const subscriptions = data.entries.filter((e) => isSubscription(e) && !e.deletedAt && !e.archivedAt).length;
   const tags = useMemo(
     () => [...new Set(data.entries.filter((e) => !e.deletedAt && !e.archivedAt).flatMap((e) => e.tags))].sort((a, b) => a.localeCompare(b)),
     [data.entries],
@@ -168,6 +180,7 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
           case 'all': return true;
           case 'favorites': return e.favorite;
           case 'todo': return e.type === 'note' && !e.concealed && openChecks(e) > 0;
+          case 'subscriptions': return isSubscription(e);
           case 'files': return e.type === 'note' && e.images.length > 0;
           case 'weak': return health.weak.has(e.id);
           case 'reused': return health.reused.has(e.id);
@@ -361,6 +374,7 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
           {navItem('favorites', 'Favorites', Star, counts.favorites)}
           <div className="nav__heading">Types</div>
           {TYPES.map((t) => navItem(t, TYPE_META[t].plural, TYPE_META[t].Icon, counts[t]))}
+          {navItem('subscriptions', 'Subscriptions', Refresh, subscriptions)}
           {folders.length > 0 && <div className="nav__heading">Folders</div>}
           {folders.map((f) => navItem(`folder:${f}`, f, Folder))}
           {tags.length > 0 && <div className="nav__heading">Tags</div>}
@@ -449,6 +463,7 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
               {chip('all', 'All')}
               {chip('favorites', 'Favorites')}
               {TYPES.map((t) => chip(t, TYPE_META[t].plural))}
+              {chip('subscriptions', 'Subscriptions')}
               {tags.map((t) => chip(`tag:${t}`, `#${t}`))}
               {counts.archive > 0 && chip('archive', 'Archive')}
               {chip('trash', 'Trash')}
@@ -499,7 +514,7 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
                     <button className="btn btn--primary" onClick={() => startNew('login')}><Plus /> Save a password</button>
                   </>
                 ) : (
-                  <p className="muted">{query ? 'No matching items.' : filter in HEALTH_TITLES ? 'Nothing to fix here. Nice work.' : 'Nothing here yet.'}</p>
+                  <p className="muted">{query ? 'No matching items.' : filter in HEALTH_TITLES ? 'Nothing to fix here. Nice work.' : filter === 'subscriptions' ? 'No subscriptions saved. Tap New, then Subscription, to add one.' : 'Nothing here yet.'}</p>
                 )}
               </div>
             ) : inNotes && !shared.length && !picked ? (
@@ -526,7 +541,7 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
                       <li key={e.id}>
                         <label className="item item--pick">
                           <input type="checkbox" checked={picked.has(e.id)} onChange={() => setPicked((p) => { const n = new Set(p); if (!n.delete(e.id)) n.add(e.id); return n; })} />
-                          <span className="item__text"><span className="item__title">{e.title}</span><span className="item__sub">{subtitle(e) || typeLabel(e)}</span></span>
+                          <span className="item__text"><span className="item__title">{e.title}</span><span className="item__sub">{(filter === 'subscriptions' ? subscriptionLine(e) : subtitle(e)) || typeLabel(e)}</span></span>
                         </label>
                       </li>
                     );
@@ -537,7 +552,7 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
                         <span className={`avatar avatar--${e.type}`}><Icon /></span>
                         <span className="item__text">
                           <span className="item__title">{e.title}</span>
-                          <span className="item__sub">{subtitle(e) || typeLabel(e)}</span>
+                          <span className="item__sub">{(filter === 'subscriptions' ? subscriptionLine(e) : subtitle(e)) || typeLabel(e)}</span>
                         </span>
                         {e.favorite && <Star filled className="item__star" width={14} height={14} />}
                       </button>

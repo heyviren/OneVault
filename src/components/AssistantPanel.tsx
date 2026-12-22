@@ -47,7 +47,7 @@ function ItemForm({ initial, onSave, onCancel }: { initial: ItemDraft; onSave: (
         <div className="segments">
           {(['reminder', 'note'] as const).map((k) => (
             <button key={k} type="button" className={draft.kind === k ? 'active' : ''} aria-pressed={draft.kind === k} onClick={() => setDraft({ ...draft, kind: k })}>
-              {k === 'note' ? 'Note' : 'Reminder'}
+              {k === 'note' ? 'Shared note' : 'Reminder'}
             </button>
           ))}
         </div>
@@ -75,9 +75,10 @@ interface Props {
   reload: () => Promise<void>;
   /** Make sure private notes can be delivered to this vault. */
   onEnableDrops: () => Promise<void>;
+  onMoveToVault: (item: AssistantItem) => Promise<void>;
 }
 
-export function AssistantPanel({ cloud, items, loadError, reload, onEnableDrops }: Props) {
+export function AssistantPanel({ cloud, items, loadError, reload, onEnableDrops, onMoveToVault }: Props) {
   const toast = useToast();
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
@@ -142,13 +143,13 @@ export function AssistantPanel({ cloud, items, loadError, reload, onEnableDrops 
     <div className="page__inner">
       <h1>Assistant</h1>
       <p className="notice">
-        This list is for things you want Claude or ChatGPT to see. It is not end-to-end encrypted like your vault, so don't put passwords or card numbers here. Assistants can't open your vault.
+        Notes you ask Claude or ChatGPT to save go straight into your encrypted vault. This page holds reminders and shared notes, which assistants can read and change. They are not end-to-end encrypted, so don't put passwords or card numbers here.
       </p>
 
       {(error || loadError) && <p className="error" role="alert">{error || loadError}</p>}
 
       {active.length > 0 && (
-        <section className="panel" aria-label="Notes and reminders">
+        <section className="panel" aria-label="Reminders and shared notes">
           {active.map((item) => (
             <div key={item.id} className="kv assistant-item">
               {editing === item.id ? (
@@ -178,13 +179,14 @@ export function AssistantPanel({ cloud, items, loadError, reload, onEnableDrops 
                     {item.due_at && item.changed_by && ' · '}
                     {item.changed_by && `Changed by ${item.changed_by}`}
                   </div>
+                  {item.kind === 'note' && <button className="link small" onClick={() => quietly(async () => { await onMoveToVault(item); toast.show('Moved to your vault'); })}>Move to Vault</button>}
                 </>
               )}
             </div>
           ))}
         </section>
       )}
-      {items && active.length === 0 && <p className="muted">No notes or reminders yet.</p>}
+      {items && active.length === 0 && <p className="muted">No reminders or shared notes yet.</p>}
 
       <section className="panel stack">
         <h2>Add</h2>
@@ -220,7 +222,7 @@ export function AssistantPanel({ cloud, items, loadError, reload, onEnableDrops 
           </div>
         ))}
         <p className="small muted">
-          A connected assistant can read, add, change and delete items in this list. It can also send a note to your private vault, but can't read it back.
+          A connected assistant can add notes to your vault, but can't open it or read them back. It can read, add, change and delete the reminders and shared notes on this page.
         </p>
         <div className="segments">
           {PROVIDERS.map((p) => (

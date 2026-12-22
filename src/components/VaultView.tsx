@@ -7,7 +7,7 @@ import type { Cloud } from '../lib/cloud';
 import { missingTwoFactor } from '../lib/twofa';
 import type { SyncStatus } from '../App';
 import { analyzeHealth, hostOf } from '../lib/health';
-import { isOverdue } from '../lib/assistant';
+import { isOverdue, type AssistantItem } from '../lib/assistant';
 import { useAssistantItems } from '../lib/useAssistantItems';
 import { AssistantPanel } from './AssistantPanel';
 import { Avatar } from './Avatar';
@@ -52,13 +52,14 @@ interface Props {
   onSignOut: () => void;
   onAddUser: () => void;
   onEnableDrops: () => Promise<void>;
+  onMoveToVault: (item: AssistantItem) => Promise<void>;
   onChangePassword: (s: Session, newPassword: string, currentPassword: string) => Promise<void>;
   onDeleteAccount: () => Promise<void>;
 }
 
 const STATUS_LABEL: Record<SyncStatus, string> = { synced: 'Synced', saving: 'Saving…', offline: 'Offline · will retry' };
 
-export function VaultView({ cloud, data, session, email, status, onChange, onLock, onSignOut, onAddUser, onEnableDrops, onChangePassword, onDeleteAccount }: Props) {
+export function VaultView({ cloud, data, session, email, status, onChange, onLock, onSignOut, onAddUser, onEnableDrops, onMoveToVault, onChangePassword, onDeleteAccount }: Props) {
   const [page, setPage] = useState<Page>('vault');
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
@@ -136,6 +137,12 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
       .filter((e) => !q || searchText(e).includes(q))
       .sort((a, b) => Number(b.favorite) - Number(a.favorite) || (sort === 'updated' ? b.updatedAt - a.updatedAt : sort === 'created' ? b.createdAt - a.createdAt : 0) || a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }));
   }, [data.entries, filter, query, health, no2fa, breached, sort]);
+
+  // Reminders and shared notes live outside the vault, but are listed with it so nothing seems lost.
+  const q = query.trim().toLowerCase();
+  const shared = (assistant.items ?? []).filter(
+    (i) => !i.deleted_at && !i.done && (filter === 'all' || (filter === 'note' && i.kind === 'note')) && (!q || `${i.title} ${i.body}`.toLowerCase().includes(q)),
+  );
 
   const selected = data.entries.find((e) => e.id === selectedId) ?? null;
 
@@ -253,7 +260,7 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
       )}
       {page === 'assistant' && (
         <section className="page">
-          <AssistantPanel cloud={cloud} items={assistant.items} loadError={assistant.error} reload={assistant.reload} onEnableDrops={onEnableDrops} />
+          <AssistantPanel cloud={cloud} items={assistant.items} loadError={assistant.error} reload={assistant.reload} onEnableDrops={onEnableDrops} onMoveToVault={onMoveToVault} />
         </section>
       )}
       {page === 'settings' && (
@@ -314,7 +321,7 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
                 {(Object.keys(SORTS) as Sort[]).map((s) => <option key={s} value={s}>{SORTS[s]}</option>)}
               </select>
             </div>
-            {visible.length === 0 ? (
+            {visible.length + shared.length === 0 ? (
               <div className="empty">
                 {counts.all === 0 && filter !== 'trash' ? (
                   <>
@@ -329,6 +336,19 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
               </div>
             ) : (
               <ul className="items">
+                {shared.map((i) => (
+                  <li key={i.id}>
+                    <button className="item" onClick={() => go('assistant')}>
+                      <span className="avatar avatar--login"><Spark /></span>
+                      <span className="item__text">
+                        <span className="item__title">{i.title}</span>
+                        <span className={`item__sub ${isOverdue(i) ? 'danger' : ''}`}>
+                          {i.kind === 'note' ? 'Shared with assistants' : i.due_at ? `Reminder · ${isOverdue(i) ? 'overdue, ' : ''}${new Date(i.due_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}` : 'Reminder'}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
                 {visible.map((e) => {
                   const { Icon } = TYPE_META[e.type];
                   return (

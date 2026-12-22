@@ -190,6 +190,12 @@ export function openCloud(rawEmail: string, { persist = true } = {}) {
       if (error) throw assistantError();
     },
 
+    /** Remove it for good, without the 30-day restore. */
+    async eraseAssistantItem(id: string): Promise<void> {
+      const { error } = await supabase.from('assistant_items').delete().eq('id', id);
+      if (error) throw assistantError();
+    },
+
     async listAssistantLinks(): Promise<AssistantLink[]> {
       const { data, error } = await supabase.from('assistant_links').select('id, name, created_at, last_used_at').order('created_at');
       if (error) throw assistantError();

@@ -2,24 +2,26 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AuthScreen } from './components/AuthScreen';
 import { VaultView } from './components/VaultView';
 import { ToastProvider } from './components/Toast';
-import { ConflictError, changeAccountSecret, deleteAccount, fetchVault, pushVault, signOut } from './lib/cloud';
+import { forgetUser } from './lib/accounts';
+import { disableBiometric } from './lib/biometric';
+import { ConflictError, openCloud, type Cloud } from './lib/cloud';
+import { purgeTrash } from './lib/entries';
+import { forgetImages } from './lib/images';
+import { clearCache, clearPending, saveCache, savePending } from './lib/localVault';
 import { mergeVaults } from './lib/merge';
+import type { Unlocked } from './lib/unlock';
 import { openWithSession, sealVault, type Session } from './lib/vault';
 import type { VaultData } from './lib/types';
 
 export type SyncStatus = 'synced' | 'saving' | 'offline';
 
-export interface Unlocked {
-  session: Session;
-  data: VaultData;
-  revision: number;
-  email: string;
-}
-
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
   const [data, setData] = useState<VaultData | null>(null);
   const [email, setEmail] = useState('');
+  const emailRef = useRef('');
+  const cloudRef = useRef<Cloud | null>(null);
+  const [adding, setAdding] = useState(false);
   const [status, setStatus] = useState<SyncStatus>('synced');
   const [lockMessage, setLockMessage] = useState('');
 
@@ -39,6 +41,8 @@ export default function App() {
   const lock = useCallback((message = '') => {
     window.clearTimeout(flushTimer.current);
     sessionRef.current = null;
+    cloudRef.current = null;
+    forgetImages();
     dataRef.current = null;
     dirtyRef.current = false;
     setSession(null);
@@ -56,18 +60,24 @@ export default function App() {
   /** Fetch the server copy and merge it in. Returns false if it can no longer be decrypted. */
   const pullAndMerge = useCallback(async (): Promise<boolean> => {
     const s = sessionRef.current;
-    if (!s || !dataRef.current) return true;
-    const remote = await fetchVault();
+    const cloud = cloudRef.current;
+    if (!s || !cloud) return true;
+    const remote = await cloud.fetchVault();
+    if (sessionRef.current !== s) return false; // locked, or another user unlocked, meanwhile
     if (!remote || remote.revision === revRef.current) return true;
     let remoteData: VaultData;
     try {
       remoteData = await openWithSession(s, remote.file);
     } catch {
+      if (sessionRef.current !== s) return false;
+      disableBiometric(emailRef.current);
       lock('Your master password was changed on another device. Sign in with the new password.');
       return false;
     }
+    if (sessionRef.current !== s || !dataRef.current) return false;
     revRef.current = remote.revision;
     commitData(mergeVaults(dataRef.current, remoteData));
+    await saveCache(emailRef.current, remote);
     return true;
   }, [lock]);
 
@@ -77,14 +87,22 @@ export default function App() {
         for (let attempt = 0; attempt < 5 && dirtyRef.current; attempt++) {
           const s = sessionRef.current;
           const snapshot = dataRef.current;
-          if (!s || !snapshot) return;
+          const cloud = cloudRef.current;
+          const owner = emailRef.current;
+          if (!s || !snapshot || !cloud) return;
           setStatus('saving');
           dirtyRef.current = false;
           try {
-            revRef.current = await pushVault(await sealVault(s, snapshot), revRef.current);
+            const file = await sealVault(s, snapshot);
+            const revision = await cloud.pushVault(file, revRef.current);
+            await saveCache(owner, { file, revision });
+            if (sessionRef.current !== s) return;
+            revRef.current = revision;
             // Edits made while the request was in flight will loop round again.
             if (dataRef.current !== snapshot) dirtyRef.current = true;
+            else await clearPending(owner);
           } catch (err) {
+            if (sessionRef.current !== s) return;
             dirtyRef.current = true;
             if (err instanceof ConflictError) {
               if (!(await pullAndMerge())) return;
@@ -112,15 +130,43 @@ export default function App() {
     [flush],
   );
 
+  /**
+   * Try to sync before the key is dropped. Edits that can't reach the server (e.g. offline) are kept on this
+   * device, encrypted, and merged back in at the next unlock. Returns a message for the lock screen.
+   */
+  const settle = useCallback(async (): Promise<string> => {
+    try {
+      await flush();
+    } catch {
+      // Handled below: the vault is still marked dirty.
+    }
+    if (dirtyRef.current && sessionRef.current && dataRef.current) {
+      savePending(emailRef.current, await sealVault(sessionRef.current, dataRef.current));
+      return 'Your latest changes could not sync, so they are saved (encrypted) on this device. They will sync when you unlock here again.';
+    }
+    return '';
+  }, [flush]);
+
+  const saveAndLock = useCallback(async () => {
+    const message = await settle();
+    if (sessionRef.current) lock(message);
+  }, [settle, lock]);
+
   const unlocked = (u: Unlocked) => {
     sessionRef.current = u.session;
+    cloudRef.current = u.cloud;
     revRef.current = u.revision;
     dirtyRef.current = false;
+    emailRef.current = u.email;
+    const cleaned = purgeTrash(u.data);
     commitData(u.data);
     setSession(u.session);
     setEmail(u.email);
-    setStatus('synced');
+    setAdding(false);
+    setStatus(u.offline ? 'offline' : 'synced');
     setLockMessage('');
+    if (u.unsaved || cleaned !== u.data) update(cleaned);
+    if (!u.offline) u.cloud.deleteUnusedImages(new Set(cleaned.entries.flatMap((e) => e.images.map((i) => i.id)))).catch(() => {});
   };
 
   // Pick up changes from other devices when the tab regains focus, and every minute.
@@ -132,6 +178,7 @@ export default function App() {
       }).then(
         () => {
           if (dirtyRef.current) flush();
+          else setStatus('synced');
         },
         () => setStatus('offline'),
       );
@@ -166,59 +213,96 @@ export default function App() {
     events.forEach((e) => window.addEventListener(e, bump, { passive: true }));
     const timer = window.setInterval(() => {
       if (Date.now() - last >= ms) {
-        // Save anything pending first, then drop the key.
-        flush().finally(() => lock());
+        saveAndLock();
       }
     }, 5_000);
     return () => {
       events.forEach((e) => window.removeEventListener(e, bump));
       clearInterval(timer);
     };
-  }, [session, minutes, lock, flush]);
+  }, [session, minutes, saveAndLock]);
 
-  const lockNow = () => {
-    flush().finally(() => lock());
+  /** Take a user off this device: session, offline copy and biometric unlock. Their account is not affected. */
+  const forget = async (target: string, cloud = openCloud(target)) => {
+    await cloud.signOut();
+    await clearCache(target);
+    disableBiometric(target);
+    forgetUser(target);
   };
 
   const logOut = async () => {
-    await flush().catch(() => {});
-    await signOut();
-    lock();
+    const cloud = cloudRef.current;
+    if (!cloud) return;
+    const message = await settle();
+    await forget(emailRef.current, cloud);
+    lock(message);
+  };
+
+  const addUser = async () => {
+    setAdding(true);
+    await saveAndLock();
   };
 
   /** Re-key the vault and the account login together. */
-  const changePassword = (newSession: Session, newPassword: string) =>
+  const changePassword = (newSession: Session, newPassword: string, currentPassword: string) =>
     enqueue(async () => {
-      const snapshot = dataRef.current;
-      if (!snapshot) return;
-      await changeAccountSecret(email, newPassword);
-      sessionRef.current = newSession;
-      setSession(newSession);
-      revRef.current = await pushVault(await sealVault(newSession, snapshot), revRef.current);
+      // Get up to date with the old key first; the server copy can't be merged once the key changes.
+      const cloud = cloudRef.current;
+      if (!cloud || !(await pullAndMerge()) || !dataRef.current) return;
+      await cloud.changeSecret(newPassword);
+      for (let attempt = 0; ; attempt++) {
+        const snapshot: VaultData = dataRef.current;
+        try {
+          const file = await sealVault(newSession, snapshot);
+          revRef.current = await cloud.pushVault(file, revRef.current);
+          await saveCache(email, { file, revision: revRef.current });
+          disableBiometric(email); // it holds the old password
+          sessionRef.current = newSession;
+          setSession(newSession);
+          if (dataRef.current === snapshot) await clearPending(email);
+          else dirtyRef.current = true;
+          return;
+        } catch (err) {
+          if (err instanceof ConflictError && attempt < 3 && (await pullAndMerge())) continue;
+          // The stored vault still uses the old password, so the login must too.
+          await cloud.changeSecret(currentPassword);
+          throw err;
+        }
+      }
+    }).then(() => {
+      if (dirtyRef.current) flush();
     });
 
   const destroy = () =>
     enqueue(async () => {
-      await deleteAccount();
+      const cloud = cloudRef.current;
+      if (!cloud) return;
+      await cloud.deleteAccount();
+      dirtyRef.current = false;
+      await clearPending(email);
+      await forget(email, cloud);
       lock('Your account and vault were deleted.');
     });
 
   return (
     <ToastProvider>
-      {session && data ? (
+      {session && data && cloudRef.current ? (
         <VaultView
+          key={email}
+          cloud={cloudRef.current}
           data={data}
           session={session}
           email={email}
           status={status}
           onChange={update}
-          onLock={lockNow}
+          onLock={saveAndLock}
           onSignOut={logOut}
+          onAddUser={addUser}
           onChangePassword={changePassword}
           onDeleteAccount={destroy}
         />
       ) : (
-        <AuthScreen message={lockMessage} onUnlocked={unlocked} />
+        <AuthScreen key={adding ? 'add' : 'unlock'} adding={adding} message={lockMessage} onUnlocked={unlocked} onForget={forget} />
       )}
     </ToastProvider>
   );

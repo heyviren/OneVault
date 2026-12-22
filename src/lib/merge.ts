@@ -3,7 +3,7 @@ import type { Entry, VaultData } from './types';
 /**
  * Merge two copies of a vault edited on different devices.
  * Per entry, the most recently updated version wins; a deletion wins over any edit made before it.
- * Settings come from `local` (the device the user is looking at).
+ * The most recently changed settings win; ties go to `local` (the device the user is looking at).
  */
 export function mergeVaults(local: VaultData, remote: VaultData): VaultData {
   const deleted: Record<string, number> = { ...remote.deleted };
@@ -20,5 +20,6 @@ export function mergeVaults(local: VaultData, remote: VaultData): VaultData {
   const cutoff = Date.now() - 90 * 86_400_000;
   for (const id of Object.keys(deleted)) if (deleted[id] < cutoff) delete deleted[id];
 
-  return { entries, settings: local.settings, deleted };
+  const settings = (remote.settings.updatedAt ?? 0) > (local.settings.updatedAt ?? 0) ? remote.settings : local.settings;
+  return { entries, settings, deleted };
 }

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { isOverdue, newLinkToken, type AssistantItem, type AssistantLink, type ItemDraft } from '../lib/assistant';
+import type { DropKey } from '../lib/dropbox';
+import { wrapNotesKey } from '../lib/noteKey';
 import type { Cloud } from '../lib/cloud';
 import { toggleNoteLine } from '../lib/entries';
 import { Copy, Plus, Trash } from './Icons';
@@ -74,11 +76,13 @@ interface Props {
   loadError: string;
   reload: () => Promise<void>;
   /** Make sure private notes can be delivered to this vault. */
-  onEnableDrops: () => Promise<void>;
+  onEnableDrops: () => Promise<DropKey>;
+  notesShared: boolean;
+  onOpenSettings: () => void;
   onMoveToVault: (item: AssistantItem) => Promise<void>;
 }
 
-export function AssistantPanel({ cloud, items, loadError, reload, onEnableDrops, onMoveToVault }: Props) {
+export function AssistantPanel({ cloud, items, loadError, reload, onEnableDrops, onMoveToVault, notesShared, onOpenSettings }: Props) {
   const toast = useToast();
   const [error, setError] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
@@ -112,9 +116,9 @@ export function AssistantPanel({ cloud, items, loadError, reload, onEnableDrops,
     setLinkError('');
     setConnecting(true);
     try {
-      await onEnableDrops();
+      const key = await onEnableDrops();
       const { token, hash } = await newLinkToken();
-      await cloud.addAssistantLink(provider === 'Other' ? 'Assistant' : provider, hash);
+      await cloud.addAssistantLink(provider === 'Other' ? 'Assistant' : provider, hash, await wrapNotesKey(token, key));
       setCreated({ url: `${window.location.origin}/mcp/${token}`, provider });
     } catch (err) {
       setLinkError((err as Error).message);
@@ -211,6 +215,7 @@ export function AssistantPanel({ cloud, items, loadError, reload, onEnableDrops,
           <div key={l.id} className="health__row">
             <span>
               <strong>{l.name}</strong>
+              {notesShared && !l.wrapped_key && <span className="small danger"> · can't edit notes, create a new link</span>}
               <span className="small muted"> · {l.last_used_at ? `last used ${when(l.last_used_at)}` : 'not used yet'}</span>
             </span>
             {confirmId === l.id ? (
@@ -222,7 +227,9 @@ export function AssistantPanel({ cloud, items, loadError, reload, onEnableDrops,
           </div>
         ))}
         <p className="small muted">
-          A connected assistant can add notes to your vault, but can't open it or read them back. It can read, add, change and delete the reminders and shared notes on this page.
+          A connected assistant can read, add, change and delete the reminders and shared notes on this page.{' '}
+          {notesShared ? 'It can also read and edit the secure notes in your vault, except hidden ones.' : "It can add notes to your vault, but can't read or edit them."}{' '}
+          <button className="link" onClick={onOpenSettings}>Change in Settings</button>
         </p>
         <div className="segments">
           {PROVIDERS.map((p) => (

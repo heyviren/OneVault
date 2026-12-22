@@ -23,6 +23,8 @@ export interface AssistantLink {
   name: string;
   created_at: string;
   last_used_at: string | null;
+  /** Missing on links made before notes could be shared. */
+  wrapped_key: object | null;
 }
 
 /** The token goes into the assistant's link and is shown once. The server only keeps its hash. */

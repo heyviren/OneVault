@@ -92,6 +92,8 @@ export type Entry = LoginEntry | CardEntry | NoteEntry | IdentityEntry | BankEnt
 export interface VaultSettings {
   autoLockMinutes: number; // 0 = never
   clipboardClearSeconds: number; // 0 = never
+  /** Connected assistants may read and edit secure notes. */
+  shareNotes?: boolean;
   /** Last change time, so the newest settings win when devices merge. */
   updatedAt?: number;
 }

@@ -43,3 +43,28 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(caches.match(request).then((hit) => hit ?? fetch(request)));
   }
 });
+
+// Reminders. The server encrypts them for this device, and iOS requires every push to show something.
+self.addEventListener('push', (event) => {
+  let reminder = {};
+  try {
+    reminder = event.data.json();
+  } catch {
+    // Shown without details.
+  }
+  const due = new Date(reminder.due_at);
+  const text = Number.isNaN(due.getTime()) ? 'Open OneVault to see it.' : `Due ${due.toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`;
+  event.waitUntil(self.registration.showNotification(reminder.title || 'OneVault reminder', { body: text, tag: reminder.id, icon: '/icon-192.png' }));
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window' }).then((open) => {
+      const [app] = open;
+      if (!app) return self.clients.openWindow('/#calendar');
+      app.postMessage('open-calendar');
+      return app.focus();
+    }),
+  );
+});

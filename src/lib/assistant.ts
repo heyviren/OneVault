@@ -14,9 +14,13 @@ export interface AssistantItem {
   changed_by: string | null;
   updated_at: string;
   deleted_at: string | null;
+  /** How long before due_at to notify; null for no notification. */
+  notify_minutes: number | null;
+  /** The connected assistant that should bring this up. */
+  assigned_link: string | null;
 }
 
-export type ItemDraft = Pick<AssistantItem, 'kind' | 'title' | 'body' | 'due_at'>;
+export type ItemDraft = Pick<AssistantItem, 'kind' | 'title' | 'body' | 'due_at' | 'notify_minutes' | 'assigned_link'>;
 
 export interface AssistantLink {
   id: string;
@@ -25,7 +29,12 @@ export interface AssistantLink {
   last_used_at: string | null;
   /** Missing on links made before notes could be shared. */
   wrapped_key: object | null;
+  can_add: boolean;
+  can_edit: boolean;
+  can_delete: boolean;
 }
+
+export type LinkPermission = 'can_add' | 'can_edit' | 'can_delete';
 
 /** The token goes into the assistant's link and is shown once. The server only keeps its hash. */
 export async function newLinkToken(): Promise<{ token: string; hash: string }> {

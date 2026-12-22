@@ -1,4 +1,20 @@
-export type EntryType = 'login' | 'card' | 'note';
+export type EntryType = 'login' | 'card' | 'note' | 'identity' | 'bank';
+
+export interface CustomField {
+  id: string;
+  label: string;
+  value: string;
+  secret: boolean;
+}
+
+/** An encrypted image stored next to the vault. The key lives here, inside the vault. */
+export interface ImageRef {
+  id: string;
+  key: string;
+  name: string;
+  width: number;
+  height: number;
+}
 
 interface BaseEntry {
   id: string;
@@ -8,6 +24,17 @@ interface BaseEntry {
   favorite: boolean;
   createdAt: number;
   updatedAt: number;
+  tags: string[];
+  customFields: CustomField[];
+  images: ImageRef[];
+  /** Set while the entry is in the trash. */
+  deletedAt?: number;
+}
+
+export interface PasswordHistoryItem {
+  password: string;
+  /** When this password was replaced. */
+  replacedAt: number;
 }
 
 export interface LoginEntry extends BaseEntry {
@@ -15,6 +42,10 @@ export interface LoginEntry extends BaseEntry {
   username: string;
   password: string;
   url: string;
+  /** Base32 secret or otpauth:// URI for two-factor codes. */
+  totp: string;
+  history: PasswordHistoryItem[];
+  passwordChangedAt?: number;
 }
 
 export interface CardEntry extends BaseEntry {
@@ -23,17 +54,44 @@ export interface CardEntry extends BaseEntry {
   number: string;
   expiry: string;
   cvv: string;
+  pin: string;
 }
 
 export interface NoteEntry extends BaseEntry {
   type: 'note';
+  /** Keep the text masked until it is explicitly revealed. */
+  concealed: boolean;
 }
 
-export type Entry = LoginEntry | CardEntry | NoteEntry;
+export interface IdentityEntry extends BaseEntry {
+  type: 'identity';
+  fullName: string;
+  birthDate: string;
+  email: string;
+  phone: string;
+  address: string;
+  documentType: string;
+  documentNumber: string;
+  documentExpiry: string; // YYYY-MM-DD
+}
+
+export interface BankEntry extends BaseEntry {
+  type: 'bank';
+  bankName: string;
+  accountHolder: string;
+  accountNumber: string;
+  routingCode: string;
+  swift: string;
+  pin: string;
+}
+
+export type Entry = LoginEntry | CardEntry | NoteEntry | IdentityEntry | BankEntry;
 
 export interface VaultSettings {
   autoLockMinutes: number; // 0 = never
   clipboardClearSeconds: number; // 0 = never
+  /** Last change time, so the newest settings win when devices merge. */
+  updatedAt?: number;
 }
 
 export interface VaultData {
@@ -47,13 +105,20 @@ export const DEFAULT_SETTINGS: VaultSettings = { autoLockMinutes: 5, clipboardCl
 
 export function emptyEntry(type: EntryType): Entry {
   const now = Date.now();
-  const base = { id: crypto.randomUUID(), title: '', notes: '', favorite: false, createdAt: now, updatedAt: now };
+  const base = {
+    id: crypto.randomUUID(), title: '', notes: '', favorite: false, createdAt: now, updatedAt: now,
+    tags: [] as string[], customFields: [] as CustomField[], images: [] as ImageRef[],
+  };
   switch (type) {
     case 'login':
-      return { ...base, type, username: '', password: '', url: '' };
+      return { ...base, type, username: '', password: '', url: '', totp: '', history: [] };
     case 'card':
-      return { ...base, type, cardholder: '', number: '', expiry: '', cvv: '' };
+      return { ...base, type, cardholder: '', number: '', expiry: '', cvv: '', pin: '' };
     case 'note':
-      return { ...base, type };
+      return { ...base, type, concealed: false };
+    case 'identity':
+      return { ...base, type, fullName: '', birthDate: '', email: '', phone: '', address: '', documentType: '', documentNumber: '', documentExpiry: '' };
+    case 'bank':
+      return { ...base, type, bankName: '', accountHolder: '', accountNumber: '', routingCode: '', swift: '', pin: '' };
   }
 }

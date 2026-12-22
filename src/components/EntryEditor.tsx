@@ -1,26 +1,68 @@
-import { useState, type FormEvent } from 'react';
-import type { Entry } from '../lib/types';
+import { useRef, useState, type ClipboardEvent, type FormEvent } from 'react';
+import type { Cloud } from '../lib/cloud';
+import { addImage, MAX_IMAGES } from '../lib/images';
+import { cardBrand, isValidCardNumber } from '../lib/cards';
+import { parseTags } from '../lib/entries';
+import { parseTotp } from '../lib/totp';
+import type { CustomField, Entry } from '../lib/types';
 import { DEFAULT_GENERATOR, generatePassword } from '../lib/password';
+import { Images } from './Images';
 import { StrengthMeter } from './StrengthMeter';
 import { TYPE_META } from './typeMeta';
-import { Back, Eye, EyeOff, Refresh } from './Icons';
+import { Back, Eye, EyeOff, Photo, Plus, Refresh, Trash } from './Icons';
 
 interface Props {
+  cloud: Cloud;
   initial: Entry;
   isNew: boolean;
+  knownTags: string[];
   onSave: (e: Entry) => void;
   onCancel: () => void;
 }
 
-export function EntryEditor({ initial, isNew, onSave, onCancel }: Props) {
+export function EntryEditor({ cloud, initial, isNew, knownTags, onSave, onCancel }: Props) {
   const [entry, setEntry] = useState<Entry>(initial);
   const [show, setShow] = useState(isNew);
   const set = (patch: Partial<Entry>) => setEntry((e) => ({ ...e, ...patch }) as Entry);
+  const [tags, setTags] = useState(initial.tags.join(', '));
+  const [error, setError] = useState('');
   const { label } = TYPE_META[entry.type];
+
+  const photoInput = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+
+  const addPhotos = async (files: File[]) => {
+    setError('');
+    if (entry.images.length + files.length > MAX_IMAGES) return setError(`An item can hold up to ${MAX_IMAGES} images.`);
+    setUploading(true);
+    try {
+      for (const file of files) {
+        const image = await addImage(cloud, file);
+        setEntry((e) => ({ ...e, images: [...e.images, image] }));
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The image could not be added.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const onPaste = (e: ClipboardEvent) => {
+    const pictures = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'));
+    if (!pictures.length) return;
+    e.preventDefault();
+    addPhotos(pictures);
+  };
+
+  const setField = (id: string, patch: Partial<CustomField>) =>
+    set({ customFields: entry.customFields.map((f) => (f.id === id ? { ...f, ...patch } : f)) });
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    onSave(entry);
+    if (entry.type === 'login' && entry.totp.trim() && !parseTotp(entry.totp)) {
+      return setError('That two-factor key is not valid. Paste the setup key or the otpauth:// link the website gives you.');
+    }
+    onSave({ ...entry, tags: parseTags(tags) });
   };
 
   const text = (key: string, lbl: string, props: Record<string, unknown> = {}) => (
@@ -35,18 +77,18 @@ export function EntryEditor({ initial, isNew, onSave, onCancel }: Props) {
   );
 
   return (
-    <form className="entry" onSubmit={submit}>
+    <form className="entry" onSubmit={submit} onPaste={onPaste}>
       <header className="entry__header">
         <button type="button" className="icon-btn entry__back" onClick={onCancel} aria-label="Cancel"><Back /></button>
         <div className="entry__heading">
           <h2>{isNew ? `New ${label.toLowerCase()}` : `Edit ${label.toLowerCase()}`}</h2>
         </div>
         <button type="button" className="btn" onClick={onCancel}>Cancel</button>
-        <button className="btn btn--primary">Save</button>
+        <button className="btn btn--primary" disabled={uploading}>Save</button>
       </header>
 
       <div className="panel stack">
-        {text('title', 'Name', { autoFocus: true, required: true, placeholder: entry.type === 'login' ? 'e.g. GitHub' : entry.type === 'card' ? 'e.g. Personal Visa' : 'e.g. Wi-Fi details' })}
+        {text('title', 'Name', { autoFocus: true, required: true, placeholder: entry.type === 'login' ? 'e.g. GitHub' : entry.type === 'card' ? 'e.g. Personal Visa' : entry.type === 'identity' ? 'e.g. Passport' : entry.type === 'bank' ? 'e.g. Savings account' : 'e.g. Wi-Fi details' })}
 
         {entry.type === 'login' && (
           <>
@@ -72,6 +114,7 @@ export function EntryEditor({ initial, isNew, onSave, onCancel }: Props) {
             </label>
             <StrengthMeter password={entry.password} />
             {text('url', 'Website', { type: 'text', inputMode: 'url', placeholder: 'https://example.com' })}
+            {text('totp', 'Two-factor key (optional)', { placeholder: 'Setup key or otpauth:// link', autoComplete: 'off', spellCheck: false, className: 'mono', type: show ? 'text' : 'password' })}
           </>
         )}
 
@@ -79,10 +122,46 @@ export function EntryEditor({ initial, isNew, onSave, onCancel }: Props) {
           <>
             {text('cardholder', 'Cardholder name', { autoComplete: 'off' })}
             {text('number', 'Card number', { inputMode: 'numeric', autoComplete: 'off', className: 'mono' })}
+            {entry.number && (
+              <p className="small muted">
+                {isValidCardNumber(entry.number) ? cardBrand(entry.number) || 'Valid card number' : 'This number does not look complete or correct. Check the digits.'}
+              </p>
+            )}
             <div className="row">
               {text('expiry', 'Expiry (MM/YY)', { placeholder: 'MM/YY', autoComplete: 'off', className: 'mono' })}
               {text('cvv', 'Security code', { inputMode: 'numeric', autoComplete: 'off', className: 'mono', type: 'password' })}
             </div>
+            {text('pin', 'PIN', { inputMode: 'numeric', autoComplete: 'off', className: 'mono', type: 'password' })}
+          </>
+        )}
+
+        {entry.type === 'identity' && (
+          <>
+            {text('fullName', 'Full name', { autoComplete: 'off' })}
+            <div className="row">
+              {text('email', 'Email', { autoComplete: 'off', inputMode: 'email' })}
+              {text('phone', 'Phone', { autoComplete: 'off', inputMode: 'tel' })}
+            </div>
+            {text('birthDate', 'Date of birth', { type: 'date' })}
+            {text('address', 'Address', { autoComplete: 'off' })}
+            {text('documentType', 'Document type', { placeholder: 'Passport, driving licence, tax ID…', autoComplete: 'off' })}
+            <div className="row">
+              {text('documentNumber', 'Document number', { autoComplete: 'off', className: 'mono' })}
+              {text('documentExpiry', 'Document expiry', { type: 'date' })}
+            </div>
+          </>
+        )}
+
+        {entry.type === 'bank' && (
+          <>
+            {text('bankName', 'Bank', { autoComplete: 'off' })}
+            {text('accountHolder', 'Account holder', { autoComplete: 'off' })}
+            {text('accountNumber', 'Account number or IBAN', { autoComplete: 'off', className: 'mono' })}
+            <div className="row">
+              {text('routingCode', 'IFSC, routing or sort code', { autoComplete: 'off', className: 'mono' })}
+              {text('swift', 'SWIFT / BIC', { autoComplete: 'off', className: 'mono' })}
+            </div>
+            {text('pin', 'PIN', { inputMode: 'numeric', autoComplete: 'off', className: 'mono', type: 'password' })}
           </>
         )}
 
@@ -90,6 +169,46 @@ export function EntryEditor({ initial, isNew, onSave, onCancel }: Props) {
           <span>Notes</span>
           <textarea rows={entry.type === 'note' ? 12 : 4} value={entry.notes} onChange={(e) => set({ notes: e.target.value })} />
         </label>
+        {entry.type === 'note' && (
+          <>
+            <div>
+              <button type="button" className="btn" onClick={() => set({ notes: `${entry.notes}${entry.notes && !entry.notes.endsWith('\n') ? '\n' : ''}- [ ] ` })}>
+                <Plus /> Checklist item
+              </button>
+            </div>
+            <label className="check">
+              <input type="checkbox" checked={entry.concealed} onChange={(e) => set({ concealed: e.target.checked })} />
+              Hide this note until I reveal it
+            </label>
+          </>
+        )}
+
+        <Images cloud={cloud} images={entry.images} onRemove={(id) => set({ images: entry.images.filter((i) => i.id !== id) })} />
+        <div>
+          <button type="button" className="btn" disabled={uploading} onClick={() => photoInput.current?.click()}><Photo /> {uploading ? 'Encrypting…' : 'Add photos'}</button>
+          <input ref={photoInput} type="file" accept="image/*" multiple hidden aria-label="Photos"
+            onChange={(e) => { addPhotos([...(e.target.files ?? [])]); e.target.value = ''; }} />
+        </div>
+
+        {entry.customFields.map((f) => (
+          <div key={f.id} className="custom-field">
+            <input aria-label="Field name" placeholder="Field name" value={f.label} onChange={(e) => setField(f.id, { label: e.target.value })} />
+            <input aria-label="Field value" placeholder="Value" autoComplete="off" type={f.secret && !show ? 'password' : 'text'} value={f.value} onChange={(e) => setField(f.id, { value: e.target.value })} />
+            <label className="check"><input type="checkbox" checked={f.secret} onChange={(e) => setField(f.id, { secret: e.target.checked })} /> Secret</label>
+            <button type="button" className="icon-btn" aria-label="Remove field" title="Remove field" onClick={() => set({ customFields: entry.customFields.filter((x) => x.id !== f.id) })}><Trash /></button>
+          </div>
+        ))}
+        <div>
+          <button type="button" className="btn" onClick={() => set({ customFields: [...entry.customFields, { id: crypto.randomUUID(), label: '', value: '', secret: false }] })}>
+            <Plus /> Add custom field
+          </button>
+        </div>
+
+        <label className="field">
+          <span>Tags (separate with commas)</span>
+          <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder={knownTags.slice(0, 3).join(', ') || 'work, family'} autoComplete="off" />
+        </label>
+        {error && <p className="error" role="alert">{error}</p>}
       </div>
     </form>
   );

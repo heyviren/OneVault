@@ -1,90 +1,96 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import type { Unlocked } from '../App';
-import { cloudConfigured, currentEmail, fetchVault, pushVault, signIn, signOut, signUp } from '../lib/cloud';
-import { emptyVault, newSession, openVaultFile, sealVault } from '../lib/vault';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { listUsers, normalizeEmail } from '../lib/accounts';
+import { biometricEnabled, biometricError, biometricName, disableBiometric, unlockWithBiometric } from '../lib/biometric';
+import { cloudConfigured, openCloud } from '../lib/cloud';
+import { unlockVault, type Unlocked } from '../lib/unlock';
+import { Avatar } from './Avatar';
 import { StrengthMeter } from './StrengthMeter';
-import { Eye, EyeOff, Lock, Logo } from './Icons';
+import { Eye, EyeOff, Face, Lock, Logo, Plus } from './Icons';
 
 interface Props {
   message: string;
+  /** Open straight on the form for a new user. */
+  adding: boolean;
   onUnlocked: (u: Unlocked) => void;
+  onForget: (email: string) => Promise<void>;
 }
 
 const MIN_LENGTH = 10;
+type Mode = 'choose' | 'unlock' | 'signin' | 'signup' | 'confirm';
 
-/** After authenticating, load the user's vault, or create an empty one on first sign-in. */
-async function loadOrCreateVault(email: string, password: string): Promise<Unlocked> {
-  const remote = await fetchVault();
-  if (remote) {
-    const { session, data } = await openVaultFile(remote.file, password).catch(() => {
-      throw new Error('Signed in, but the vault could not be decrypted with this password.');
-    });
-    return { session, data, revision: remote.revision, email };
-  }
-  const session = await newSession(password);
-  const data = emptyVault();
-  const revision = await pushVault(await sealVault(session, data), 0);
-  return { session, data, revision, email };
-}
-
-export function AuthScreen({ message, onUnlocked }: Props) {
-  const [mode, setMode] = useState<'signin' | 'signup' | 'confirm'>('signin');
-  const [knownEmail, setKnownEmail] = useState<string | null>(null);
-  const [email, setEmail] = useState('');
+export function AuthScreen({ message, adding, onUnlocked, onForget }: Props) {
+  const [users, setUsers] = useState(listUsers);
+  const [mode, setMode] = useState<Mode>(() => (adding ? 'signup' : users.length > 1 ? 'choose' : users.length === 1 ? 'unlock' : 'signin'));
+  const [email, setEmail] = useState(() => (!adding && users.length === 1 ? users[0] : ''));
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const alive = useRef(true);
 
   useEffect(() => {
-    currentEmail().then((e) => {
-      if (e) {
-        setKnownEmail(e);
-        setEmail(e);
-      }
-    });
+    alive.current = true;
+    return () => { alive.current = false; };
   }, []);
 
-  const switchMode = (m: typeof mode) => {
+  const switchMode = (m: Mode, forEmail = email) => {
     setMode(m);
+    setEmail(forEmail);
     setPassword('');
     setConfirm('');
+    setShow(false);
     setError('');
   };
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
+  const run = async (task: () => Promise<void>) => {
     setError('');
+    setBusy(true);
+    try {
+      await task();
+    } catch (err) {
+      if (alive.current) setError(biometricError(err));
+    } finally {
+      if (alive.current) {
+        setBusy(false);
+        setPassword('');
+        setConfirm('');
+      }
+    }
+  };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
     if (mode === 'signup') {
       if (password.length < MIN_LENGTH) return setError(`Use at least ${MIN_LENGTH} characters.`);
       if (password !== confirm) return setError('Passwords do not match.');
     }
-    setBusy(true);
-    try {
-      if (mode === 'signup') {
-        const { needsConfirmation } = await signUp(email, password);
-        if (needsConfirmation) {
-          switchMode('confirm');
-          return;
-        }
-      } else {
-        await signIn(email, password);
-      }
-      onUnlocked(await loadOrCreateVault(email.trim(), password));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Something went wrong.');
-    } finally {
-      setBusy(false);
-      setPassword('');
-      setConfirm('');
-    }
+    run(async () => {
+      const cloud = openCloud(email);
+      if (mode === 'signup' && (await cloud.signUp(password)).needsConfirmation) return switchMode('confirm');
+      onUnlocked(await unlockVault(email, password, cloud));
+    });
   };
 
-  const forget = async () => {
-    await signOut();
-    setKnownEmail(null);
-    setEmail('');
+  const useBiometric = () =>
+    run(async () => {
+      const saved = await unlockWithBiometric(email);
+      try {
+        onUnlocked(await unlockVault(email, saved));
+      } catch (err) {
+        if (err instanceof Error && /^Incorrect/.test(err.message)) {
+          disableBiometric(email);
+          throw new Error(`Your master password has changed. Enter the new one, then turn ${biometricName()} on again in Settings.`);
+        }
+        throw err;
+      }
+    });
+
+  const forget = async (target: string) => {
+    await onForget(target);
+    const left = listUsers();
+    setUsers(left);
+    switchMode(left.length ? 'choose' : 'signin', '');
   };
 
   if (!cloudConfigured) {
@@ -100,8 +106,7 @@ export function AuthScreen({ message, onUnlocked }: Props) {
     );
   }
 
-  const unlockMode = mode === 'signin' && knownEmail;
-  const title = mode === 'confirm' ? 'Check your email' : mode === 'signup' ? 'Create your vault' : unlockMode ? 'Unlock your vault' : 'Welcome back';
+  const title = { choose: "Who's using OneVault?", unlock: 'Unlock your vault', signin: 'Welcome back', signup: users.length ? 'Add a user' : 'Create your vault', confirm: 'Check your email' }[mode];
 
   return (
     <main className="auth">
@@ -111,35 +116,59 @@ export function AuthScreen({ message, onUnlocked }: Props) {
           <span>OneVault</span>
         </div>
         <h1>{title}</h1>
+        {message && mode !== 'confirm' && <p className="notice">{message}</p>}
 
-        {mode === 'confirm' ? (
+        {mode === 'confirm' && (
           <>
             <p className="muted">
               We sent a confirmation link to <strong>{email}</strong>. Open it, then come back here and sign in with your master password.
             </p>
             <button className="btn btn--primary btn--block" onClick={() => switchMode('signin')}>Go to sign in</button>
           </>
-        ) : (
+        )}
+
+        {mode === 'choose' && (
+          <>
+            <ul className="users">
+              {users.map((u) => (
+                <li key={u}>
+                  <button className="users__item" onClick={() => switchMode('unlock', u)}><Avatar email={u} /> <span>{u}</span></button>
+                </li>
+              ))}
+            </ul>
+            <button className="btn btn--block" onClick={() => switchMode('signup', '')}><Plus /> Add user</button>
+          </>
+        )}
+
+        {(mode === 'unlock' || mode === 'signin' || mode === 'signup') && (
           <>
             <p className="muted">
               {mode === 'signup'
-                ? 'Your master password encrypts everything on this device before it is synced. It is never sent to our servers.'
-                : unlockMode
-                  ? 'Enter your master password to unlock.'
-                  : 'Sign in with your email and master password.'}
+                ? users.length
+                  ? 'Each user has their own email, master password and vault. Nothing is shared between users.'
+                  : 'Your master password encrypts everything on this device before it is synced. It is never sent to our servers.'
+                : mode === 'unlock' ? '' : 'Sign in with your email and master password.'}
             </p>
-            {message && <p className="notice">{message}</p>}
+
+            {mode === 'unlock' && (
+              <div className="account-chip">
+                <Avatar email={email} /> <span className="account-chip__email">{email}</span>
+              </div>
+            )}
+
+            {mode === 'unlock' && biometricEnabled(email) && (
+              <button type="button" className="btn btn--primary btn--block" onClick={useBiometric} disabled={busy}>
+                <Face /> Unlock with {biometricName()}
+              </button>
+            )}
 
             <form onSubmit={submit} className="stack">
-              {unlockMode ? (
-                <div className="account-chip">
-                  <span>{knownEmail}</span>
-                  <button type="button" className="link" onClick={forget}>Not you?</button>
-                </div>
+              {mode === 'unlock' ? (
+                <input type="email" autoComplete="username" value={email} readOnly hidden />
               ) : (
                 <label className="field">
                   <span>Email</span>
-                  <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
+                  <input type="email" autoComplete="username" autoCapitalize="none" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
                 </label>
               )}
               <label className="field">
@@ -147,8 +176,9 @@ export function AuthScreen({ message, onUnlocked }: Props) {
                 <div className="input-group">
                   <input
                     type={show ? 'text' : 'password'}
-                    autoFocus={!!unlockMode}
+                    autoFocus={mode === 'unlock' && !biometricEnabled(email)}
                     autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                    autoCapitalize="none"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
@@ -163,30 +193,32 @@ export function AuthScreen({ message, onUnlocked }: Props) {
                   <StrengthMeter password={password} />
                   <label className="field">
                     <span>Confirm master password</span>
-                    <input type={show ? 'text' : 'password'} autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
+                    <input type={show ? 'text' : 'password'} autoComplete="new-password" autoCapitalize="none" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
                   </label>
                   <p className="notice">There is no password reset. If you forget your master password, your vault cannot be recovered.</p>
                 </>
               )}
               {error && <p className="error" role="alert">{error}</p>}
-              <button className="btn btn--primary btn--block" disabled={busy}>
+              <button className={`btn btn--block ${mode === 'unlock' && biometricEnabled(email) ? '' : 'btn--primary'}`} disabled={busy}>
                 <Lock /> {busy ? 'Working…' : mode === 'signup' ? 'Create account' : 'Unlock'}
               </button>
             </form>
 
             <div className="auth__links">
-              {mode === 'signin' ? (
-                <span className="muted">New here? <button className="link" onClick={() => { forget(); switchMode('signup'); }}>Create an account</button></span>
-              ) : (
-                <span className="muted">Have an account? <button className="link" onClick={() => switchMode('signin')}>Sign in</button></span>
+              {mode === 'unlock' && (
+                <>
+                  <button className="link" onClick={() => switchMode(users.length > 1 ? 'choose' : 'signup', '')}>{users.length > 1 ? 'Switch user' : 'Add user'}</button>
+                  <button className="link" onClick={() => forget(normalizeEmail(email))}>Remove from this device</button>
+                </>
               )}
+              {mode === 'signin' && <span className="muted">New here? <button className="link" onClick={() => switchMode('signup')}>Create an account</button></span>}
+              {mode === 'signup' && <span className="muted">Have an account? <button className="link" onClick={() => switchMode('signin')}>Sign in</button></span>}
+              {mode !== 'unlock' && users.length > 0 && <button className="link" onClick={() => switchMode('choose', '')}>Back to users</button>}
             </div>
           </>
         )}
       </div>
-      <p className="auth__footer muted">
-        End-to-end encrypted with AES-256-GCM · synced with Supabase · the server only ever stores ciphertext
-      </p>
+      <p className="auth__footer muted">End-to-end encrypted on your device. The server only ever stores ciphertext.</p>
     </main>
   );
 }

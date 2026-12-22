@@ -1,7 +1,8 @@
-import { estimateStrength } from '../lib/password';
+import { estimateStrength, strengthFromBits } from '../lib/password';
 
-export function StrengthMeter({ password }: { password: string }) {
-  const s = estimateStrength(password);
+/** Pass `bits` when the true entropy is known, e.g. for generated passphrases. */
+export function StrengthMeter({ password, bits }: { password: string; bits?: number }) {
+  const s = bits === undefined ? estimateStrength(password) : strengthFromBits(bits);
   return (
     <div className="strength" data-score={s.score} aria-label={`Password strength: ${s.label}`}>
       <div className="strength__bars">

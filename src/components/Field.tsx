@@ -5,23 +5,27 @@ import { Copy, Eye, EyeOff, External } from './Icons';
 
 interface Props {
   label: string;
+  /** Used for the copy button and toast when the visible label changes. */
+  copyLabel?: string;
   value: string;
   secret?: boolean;
+  /** Shown in the clear, but still wiped from the clipboard. */
+  sensitive?: boolean;
   mono?: boolean;
   href?: string | null;
   clipboardClearSeconds: number;
   format?: (v: string) => string;
 }
 
-export function Field({ label, value, secret, mono, href, clipboardClearSeconds, format }: Props) {
+export function Field({ label, copyLabel = label, value, secret, sensitive = secret, mono, href, clipboardClearSeconds, format }: Props) {
   const [revealed, setRevealed] = useState(false);
   const toast = useToast();
   if (!value) return null;
 
   const copy = async () => {
     try {
-      await copySecret(value, secret ? clipboardClearSeconds : 0);
-      toast.show(secret && clipboardClearSeconds > 0 ? `${label} copied · clears in ${clipboardClearSeconds}s` : `${label} copied`);
+      await copySecret(value, sensitive ? clipboardClearSeconds : 0);
+      toast.show(sensitive && clipboardClearSeconds > 0 ? `${copyLabel} copied · clears in ${clipboardClearSeconds}s` : `${copyLabel} copied`);
     } catch {
       toast.show('Clipboard access was blocked');
     }
@@ -45,7 +49,7 @@ export function Field({ label, value, secret, mono, href, clipboardClearSeconds,
               <External />
             </a>
           )}
-          <button className="icon-btn" onClick={copy} aria-label={`Copy ${label}`} title="Copy"><Copy /></button>
+          <button className="icon-btn" onClick={copy} aria-label={`Copy ${copyLabel}`} title="Copy"><Copy /></button>
         </div>
       </div>
     </div>

@@ -1,20 +1,45 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { deleteForever, duplicateEntry, parseNoteLines, prepareForSave, searchText, toggleNoteLine } from '../lib/entries';
 import type { Entry, EntryType, VaultData } from '../lib/types';
 import { emptyEntry } from '../lib/types';
 import type { Session } from '../lib/vault';
+import type { Cloud } from '../lib/cloud';
+import { missingTwoFactor } from '../lib/twofa';
 import type { SyncStatus } from '../App';
 import { analyzeHealth, hostOf } from '../lib/health';
+import { Avatar } from './Avatar';
 import { EntryDetail } from './EntryDetail';
 import { EntryEditor } from './EntryEditor';
 import { GeneratorPanel } from './GeneratorPanel';
+import { HealthPanel, type HealthFilter } from './HealthPanel';
 import { SettingsPanel } from './SettingsPanel';
+import { useToast } from './Toast';
 import { TYPE_META } from './typeMeta';
-import { Card, Dice, Gear, Grid, Key, Lock, LogOut, Logo, Note, Plus, Search, Shield, Star, Warn } from './Icons';
+import { Dice, Gear, Grid, Key, Lock, Logo, Plus, Search, Shield, Star, Tag, Trash, Users, Warn } from './Icons';
 
-type Filter = 'all' | 'favorites' | EntryType | 'weak' | 'reused';
-type Page = 'vault' | 'generator' | 'settings';
+type Filter = 'all' | 'favorites' | 'trash' | EntryType | HealthFilter | `tag:${string}`;
+type Page = 'vault' | 'health' | 'generator' | 'settings';
+type Sort = 'name' | 'updated' | 'created';
+
+const SORTS: Record<Sort, string> = { name: 'Name', updated: 'Recently changed', created: 'Recently added' };
+const SORT_KEY = 'onevault-sort';
+const HEALTH_TITLES: Record<HealthFilter, string> = {
+  weak: 'Weak passwords', reused: 'Reused passwords', old: 'Old passwords', expiring: 'Expiring soon', breached: 'Breached passwords', no2fa: 'Two-factor codes available',
+};
+const TYPES = Object.keys(TYPE_META) as EntryType[];
+
+function subtitle(e: Entry): string {
+  switch (e.type) {
+    case 'login': return e.username || hostOf(e.url);
+    case 'card': return e.number ? `•••• ${e.number.replace(/\s/g, '').slice(-4)}` : e.cardholder;
+    case 'note': return e.concealed ? 'Hidden note' : parseNoteLines(e.notes)[0].text;
+    case 'identity': return e.fullName || e.documentType;
+    case 'bank': return e.bankName || e.accountHolder;
+  }
+}
 
 interface Props {
+  cloud: Cloud;
   data: VaultData;
   session: Session;
   email: string;
@@ -22,72 +47,130 @@ interface Props {
   onChange: (d: VaultData) => void;
   onLock: () => void;
   onSignOut: () => void;
-  onChangePassword: (s: Session, newPassword: string) => Promise<void>;
+  onAddUser: () => void;
+  onChangePassword: (s: Session, newPassword: string, currentPassword: string) => Promise<void>;
   onDeleteAccount: () => Promise<void>;
 }
 
 const STATUS_LABEL: Record<SyncStatus, string> = { synced: 'Synced', saving: 'Saving…', offline: 'Offline · will retry' };
 
-export function VaultView({ data, session, email, status, onChange, onLock, onSignOut, onChangePassword, onDeleteAccount }: Props) {
+export function VaultView({ cloud, data, session, email, status, onChange, onLock, onSignOut, onAddUser, onChangePassword, onDeleteAccount }: Props) {
   const [page, setPage] = useState<Page>('vault');
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<{ entry: Entry; isNew: boolean } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sort, setSort] = useState<Sort>(() => {
+    const saved = localStorage.getItem(SORT_KEY);
+    return saved && saved in SORTS ? (saved as Sort) : 'name';
+  });
+  const [breached, setBreached] = useState<Set<string> | null>(null);
+  const [confirmEmpty, setConfirmEmpty] = useState(false);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const toast = useToast();
+
+  // Press "/" or Ctrl/Cmd+K to search.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = e.target instanceof HTMLElement && e.target.matches('input, textarea, select');
+      if ((e.key === '/' && !typing && !e.ctrlKey && !e.metaKey) || (e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey))) {
+        if (!searchRef.current) return;
+        e.preventDefault();
+        searchRef.current.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   const health = useMemo(() => analyzeHealth(data.entries), [data.entries]);
 
+  const no2fa = useMemo(() => missingTwoFactor(data.entries), [data.entries]);
+
   const counts = useMemo(() => {
-    const c: Record<Filter, number> = { all: 0, favorites: 0, login: 0, card: 0, note: 0, weak: health.weak.size, reused: health.reused.size };
+    const c = { all: 0, favorites: 0, trash: 0, login: 0, card: 0, note: 0, identity: 0, bank: 0 };
     for (const e of data.entries) {
+      if (e.deletedAt) {
+        c.trash++;
+        continue;
+      }
       c.all++;
       c[e.type]++;
       if (e.favorite) c.favorites++;
     }
     return c;
-  }, [data.entries, health]);
+  }, [data.entries]);
+
+  const tags = useMemo(
+    () => [...new Set(data.entries.filter((e) => !e.deletedAt).flatMap((e) => e.tags))].sort((a, b) => a.localeCompare(b)),
+    [data.entries],
+  );
+  const issues = new Set([...health.weak, ...health.reused, ...health.old, ...health.expiring, ...(breached ?? [])]).size;
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     return data.entries
       .filter((e) => {
+        if (!!e.deletedAt !== (filter === 'trash')) return false;
+        if (filter.startsWith('tag:')) return e.tags.includes(filter.slice(4));
         switch (filter) {
+          case 'trash': return true;
           case 'all': return true;
           case 'favorites': return e.favorite;
           case 'weak': return health.weak.has(e.id);
           case 'reused': return health.reused.has(e.id);
+          case 'old': return health.old.has(e.id);
+          case 'expiring': return health.expiring.has(e.id);
+          case 'no2fa': return no2fa.has(e.id);
+          case 'breached': return !!breached?.has(e.id);
           default: return e.type === filter;
         }
       })
-      .filter((e) => {
-        if (!q) return true;
-        const hay = [e.title, e.notes, e.type === 'login' ? `${e.username} ${e.url}` : '', e.type === 'card' ? e.cardholder : '']
-          .join(' ')
-          .toLowerCase();
-        return hay.includes(q);
-      })
-      .sort((a, b) => Number(b.favorite) - Number(a.favorite) || a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }));
-  }, [data.entries, filter, query, health]);
+      .filter((e) => !q || searchText(e).includes(q))
+      .sort((a, b) => Number(b.favorite) - Number(a.favorite) || (sort === 'updated' ? b.updatedAt - a.updatedAt : sort === 'created' ? b.createdAt - a.createdAt : 0) || a.title.localeCompare(b.title, undefined, { sensitivity: 'base' }));
+  }, [data.entries, filter, query, health, no2fa, breached, sort]);
 
   const selected = data.entries.find((e) => e.id === selectedId) ?? null;
 
   const save = (entry: Entry) => {
-    const stamped = { ...entry, title: entry.title.trim() || 'Untitled', updatedAt: Date.now() };
-    const exists = data.entries.some((e) => e.id === entry.id);
-    onChange({ ...data, entries: exists ? data.entries.map((e) => (e.id === entry.id ? stamped : e)) : [...data.entries, stamped] });
+    const previous = data.entries.find((e) => e.id === entry.id);
+    const stamped = prepareForSave(entry, previous);
+    // A changed password has not been checked yet.
+    if (previous?.type === 'login' && entry.type === 'login' && previous.password !== entry.password && breached?.has(entry.id)) {
+      setBreached(new Set([...breached].filter((id) => id !== entry.id)));
+    }
+    onChange({ ...data, entries: previous ? data.entries.map((e) => (e.id === entry.id ? stamped : e)) : [...data.entries, stamped] });
     setDraft(null);
     setSelectedId(entry.id);
   };
 
-  const remove = (id: string) => {
-    onChange({ ...data, entries: data.entries.filter((e) => e.id !== id), deleted: { ...data.deleted, [id]: Date.now() } });
+  /** Change one entry and stamp it, so the change wins when devices merge. */
+  const patch = (id: string, change: Partial<Entry>) =>
+    onChange({ ...data, entries: data.entries.map((e) => (e.id === id ? ({ ...e, ...change, updatedAt: Date.now() } as Entry) : e)) });
+
+  const remove = (entry: Entry) => {
+    if (entry.deletedAt) onChange(deleteForever(data, [entry.id]));
+    else {
+      patch(entry.id, { deletedAt: Date.now() });
+      toast.show('Moved to trash');
+    }
     setSelectedId(null);
     setDraft(null);
   };
 
-  const toggleFavorite = (entry: Entry) =>
-    onChange({ ...data, entries: data.entries.map((e) => (e.id === entry.id ? { ...e, favorite: !e.favorite } : e)) });
+  const restore = (entry: Entry) => {
+    patch(entry.id, { deletedAt: undefined });
+    setSelectedId(null);
+    toast.show('Restored');
+  };
+
+  const duplicate = (entry: Entry) => {
+    const copy = duplicateEntry(entry);
+    onChange({ ...data, entries: [...data.entries, copy] });
+    setSelectedId(copy.id);
+    toast.show('Duplicated');
+  };
 
   const startNew = (type: EntryType) => {
     setMenuOpen(false);
@@ -100,12 +183,23 @@ export function VaultView({ data, session, email, status, onChange, onLock, onSi
     if (f) setFilter(f);
     setDraft(null);
     setSelectedId(null);
+    setConfirmEmpty(false);
   };
 
-  const navItem = (f: Filter, label: string, Icon: typeof Key, tone?: 'warn') => (
-    <button className={`nav__item ${page === 'vault' && filter === f ? 'active' : ''}`} onClick={() => go('vault', f)}>
+  const navItem = (f: Filter, label: string, Icon: typeof Key, count = 0) => (
+    <button key={f} className={`nav__item ${page === 'vault' && filter === f ? 'active' : ''}`} onClick={() => go('vault', f)}>
       <Icon /> <span>{label}</span>
-      {counts[f] > 0 && <span className={`badge ${tone === 'warn' ? 'badge--warn' : ''}`}>{counts[f]}</span>}
+      {count > 0 && <span className="badge">{count}</span>}
+    </button>
+  );
+
+  const chip = (f: Filter, label: string) => (
+    <button key={f} className={`chip ${filter === f ? 'active' : ''}`} aria-pressed={filter === f} onClick={() => go('vault', f)}>{label}</button>
+  );
+  const tab = (p: Page, label: string, Icon: typeof Key, badge = 0) => (
+    <button className={`tabbar__item ${page === p ? 'active' : ''}`} aria-current={page === p ? 'page' : undefined} onClick={() => go(p, p === 'vault' ? 'all' : undefined)}>
+      <Icon width={24} height={24} /><span>{label}</span>
+      {badge > 0 && <span className="tabbar__badge">{badge}</span>}
     </button>
   );
 
@@ -116,43 +210,55 @@ export function VaultView({ data, session, email, status, onChange, onLock, onSi
       <aside className="sidebar">
         <div className="sidebar__brand"><Logo width={28} height={28} /> OneVault</div>
         <nav className="nav">
-          {navItem('all', 'All items', Grid)}
-          {navItem('favorites', 'Favorites', Star)}
+          {navItem('all', 'All items', Grid, counts.all)}
+          {navItem('favorites', 'Favorites', Star, counts.favorites)}
           <div className="nav__heading">Types</div>
-          {navItem('login', 'Logins', Key)}
-          {navItem('card', 'Cards', Card)}
-          {navItem('note', 'Secure notes', Note)}
-          <div className="nav__heading">Security</div>
-          {navItem('weak', 'Weak', Warn, 'warn')}
-          {navItem('reused', 'Reused', Shield, 'warn')}
+          {TYPES.map((t) => navItem(t, TYPE_META[t].plural, TYPE_META[t].Icon, counts[t]))}
+          {tags.length > 0 && <div className="nav__heading">Tags</div>}
+          {tags.map((t) => navItem(`tag:${t}`, t, Tag))}
           <div className="nav__heading">Tools</div>
+          <button className={`nav__item ${page === 'health' ? 'active' : ''}`} onClick={() => go('health')}>
+            <Shield /> <span>Security check</span>
+            {issues > 0 && <span className="badge badge--warn">{issues}</span>}
+          </button>
           <button className={`nav__item ${page === 'generator' ? 'active' : ''}`} onClick={() => go('generator')}><Dice /> <span>Generator</span></button>
           <button className={`nav__item ${page === 'settings' ? 'active' : ''}`} onClick={() => go('settings')}><Gear /> <span>Settings</span></button>
+          {navItem('trash', 'Trash', Trash, counts.trash)}
         </nav>
         <div className="sidebar__footer">
           <div className={`sync sync--${status}`} title={email}>
-            <span className="sync__dot" />
-            <span className="sync__text"><span>{STATUS_LABEL[status]}</span><span className="sync__email">{email}</span></span>
+            <Avatar email={email} />
+            <span className="sync__text"><span className="sync__status"><span className="sync__dot" /> {STATUS_LABEL[status]}</span><span className="sync__email">{email}</span></span>
           </div>
           <button className="btn btn--ghost sidebar__lock" onClick={onLock}><Lock /> Lock</button>
-          <button className="btn btn--ghost sidebar__lock" onClick={onSignOut}><LogOut /> Sign out</button>
+          <button className="btn btn--ghost sidebar__lock" onClick={onAddUser}><Users /> Add user</button>
         </div>
       </aside>
 
-      {page === 'generator' && <section className="page"><GeneratorPanel clipboardClearSeconds={data.settings.clipboardClearSeconds} /></section>}
+      {page === 'generator' && <section className="page"><GeneratorPanel email={email} clipboardClearSeconds={data.settings.clipboardClearSeconds} /></section>}
+      {page === 'health' && (
+        <section className="page">
+          <HealthPanel entries={data.entries} health={health} no2fa={no2fa} breached={breached} onBreached={setBreached} onOpen={(f) => go('vault', f)} />
+        </section>
+      )}
       {page === 'settings' && (
         <section className="page">
-          <SettingsPanel data={data} session={session} onChange={onChange} onChangePassword={onChangePassword} onDeleteAccount={onDeleteAccount} />
+          <SettingsPanel cloud={cloud} email={email} onLock={onLock} onSignOut={onSignOut} onAddUser={onAddUser} data={data} session={session} onChange={onChange} onChangePassword={onChangePassword} onDeleteAccount={onDeleteAccount} />
         </section>
       )}
 
       {page === 'vault' && (
         <>
           <section className="list">
+            <header className="mobile-head">
+              <h1>{filter === 'trash' ? 'Trash' : 'Vault'}</h1>
+              <span className={`sync sync--${status}`}><span className="sync__status small muted"><span className="sync__dot" /> {STATUS_LABEL[status]}</span></span>
+              <button className="icon-btn" onClick={onLock} aria-label="Lock"><Lock /></button>
+            </header>
             <div className="list__toolbar">
               <div className="search">
                 <Search />
-                <input placeholder="Search vault" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search vault" />
+                <input ref={searchRef} placeholder="Search vault" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search vault" />
               </div>
               <div className="menu">
                 <button className="btn btn--primary" onClick={() => setMenuOpen(!menuOpen)} aria-haspopup="menu" aria-expanded={menuOpen}>
@@ -162,7 +268,7 @@ export function VaultView({ data, session, email, status, onChange, onLock, onSi
                   <>
                     <div className="menu__backdrop" onClick={() => setMenuOpen(false)} />
                     <div className="menu__list" role="menu">
-                      {(Object.keys(TYPE_META) as EntryType[]).map((t) => {
+                      {TYPES.map((t) => {
                         const { label, Icon } = TYPE_META[t];
                         return <button key={t} role="menuitem" onClick={() => startNew(t)}><Icon /> {label}</button>;
                       })}
@@ -171,9 +277,31 @@ export function VaultView({ data, session, email, status, onChange, onLock, onSi
                 )}
               </div>
             </div>
+            <div className="chips">
+              {chip('all', 'All')}
+              {chip('favorites', 'Favorites')}
+              {TYPES.map((t) => chip(t, TYPE_META[t].plural))}
+              {tags.map((t) => chip(`tag:${t}`, `#${t}`))}
+              {chip('trash', 'Trash')}
+            </div>
+            <div className="list__bar">
+              {filter in HEALTH_TITLES && <span className="row-inline"><Warn width={14} height={14} /> {HEALTH_TITLES[filter as HealthFilter]}</span>}
+              {filter === 'trash' && counts.trash > 0 && (
+                confirmEmpty ? (
+                  <span className="confirm">
+                    Delete all for good?
+                    <button className="link danger" onClick={() => { onChange(deleteForever(data, data.entries.filter((e) => e.deletedAt).map((e) => e.id))); setSelectedId(null); setConfirmEmpty(false); }}>Delete</button>
+                    <button className="link" onClick={() => setConfirmEmpty(false)}>Cancel</button>
+                  </span>
+                ) : <button className="link" onClick={() => setConfirmEmpty(true)}>Empty trash</button>
+              )}
+              <select className="list__sort" aria-label="Sort items" value={sort} onChange={(e) => { setSort(e.target.value as Sort); localStorage.setItem(SORT_KEY, e.target.value); }}>
+                {(Object.keys(SORTS) as Sort[]).map((s) => <option key={s} value={s}>{SORTS[s]}</option>)}
+              </select>
+            </div>
             {visible.length === 0 ? (
               <div className="empty">
-                {data.entries.length === 0 ? (
+                {counts.all === 0 && filter !== 'trash' ? (
                   <>
                     <Shield width={40} height={40} />
                     <h3>Your vault is empty</h3>
@@ -181,21 +309,20 @@ export function VaultView({ data, session, email, status, onChange, onLock, onSi
                     <button className="btn btn--primary" onClick={() => startNew('login')}><Plus /> Add a login</button>
                   </>
                 ) : (
-                  <p className="muted">{filter === 'weak' || filter === 'reused' ? 'Nothing to fix here. Nice work.' : 'No matching items.'}</p>
+                  <p className="muted">{query ? 'No matching items.' : filter === 'trash' ? 'The trash is empty.' : filter in HEALTH_TITLES ? 'Nothing to fix here. Nice work.' : 'Nothing here yet.'}</p>
                 )}
               </div>
             ) : (
               <ul className="items">
                 {visible.map((e) => {
                   const { Icon } = TYPE_META[e.type];
-                  const sub = e.type === 'login' ? e.username || hostOf(e.url) : e.type === 'card' ? (e.number ? `•••• ${e.number.replace(/\s/g, '').slice(-4)}` : e.cardholder) : e.notes.split('\n')[0];
                   return (
                     <li key={e.id}>
                       <button className={`item ${selectedId === e.id && !draft?.isNew ? 'active' : ''}`} onClick={() => { setDraft(null); setSelectedId(e.id); }}>
                         <span className={`avatar avatar--${e.type}`}><Icon /></span>
                         <span className="item__text">
                           <span className="item__title">{e.title}</span>
-                          <span className="item__sub">{sub || TYPE_META[e.type].label}</span>
+                          <span className="item__sub">{subtitle(e) || TYPE_META[e.type].label}</span>
                         </span>
                         {e.favorite && <Star filled className="item__star" width={14} height={14} />}
                       </button>
@@ -208,16 +335,21 @@ export function VaultView({ data, session, email, status, onChange, onLock, onSi
 
           <section className="detail">
             {draft ? (
-              <EntryEditor key={draft.entry.id} initial={draft.entry} isNew={draft.isNew} onSave={save} onCancel={() => setDraft(null)} />
+              <EntryEditor cloud={cloud} key={draft.entry.id} initial={draft.entry} isNew={draft.isNew} knownTags={tags} onSave={save} onCancel={() => setDraft(null)} />
             ) : selected ? (
               <EntryDetail
+                cloud={cloud}
                 key={selected.id}
                 entry={selected}
                 health={health}
+                breached={!!breached?.has(selected.id)}
                 clipboardClearSeconds={data.settings.clipboardClearSeconds}
                 onEdit={() => setDraft({ entry: selected, isNew: false })}
-                onDelete={() => remove(selected.id)}
-                onToggleFavorite={() => toggleFavorite(selected)}
+                onDelete={() => remove(selected)}
+                onRestore={() => restore(selected)}
+                onDuplicate={() => duplicate(selected)}
+                onToggleLine={(line) => patch(selected.id, { notes: toggleNoteLine(selected.notes, line) })}
+                onToggleFavorite={() => patch(selected.id, { favorite: !selected.favorite })}
                 onBack={() => setSelectedId(null)}
               />
             ) : (
@@ -229,6 +361,13 @@ export function VaultView({ data, session, email, status, onChange, onLock, onSi
           </section>
         </>
       )}
+
+      <nav className="tabbar" aria-label="Main">
+        {tab('vault', 'Vault', Grid)}
+        {tab('health', 'Security', Shield, issues)}
+        {tab('generator', 'Generator', Dice)}
+        {tab('settings', 'Settings', Gear)}
+      </nav>
     </div>
   );
 }

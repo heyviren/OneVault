@@ -1,5 +1,5 @@
 import { decryptJson, deriveKey, encryptJson, newKdfParams, type EncryptedPayload, type KdfParams } from './crypto';
-import { DEFAULT_SETTINGS, type VaultData } from './types';
+import { DEFAULT_SETTINGS, emptyEntry, type Entry, type VaultData } from './types';
 
 /** Portable encrypted vault: what is stored in Supabase and in backup files. */
 export interface VaultFile {
@@ -46,7 +46,8 @@ export async function openVaultFile(file: VaultFile, password: string): Promise<
 
 function normalize(data: VaultData): VaultData {
   return {
-    entries: data.entries ?? [],
+    // Fill in fields that did not exist when an older version saved the entry.
+    entries: (data.entries ?? []).map((e) => ({ ...emptyEntry(e.type), ...e }) as Entry),
     settings: { ...DEFAULT_SETTINGS, ...data.settings },
     deleted: data.deleted ?? {},
   };

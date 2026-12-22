@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "OneVault AutoFill",
+  "short_name": "OneVault",
+  "version": "0.1.0",
+  "description": "Fill passwords and two-factor codes from your OneVault.",
+  "icons": { "48": "icon-48.png", "128": "icon-128.png" },
+  "action": { "default_popup": "popup.html", "default_title": "OneVault" },
+  "background": { "service_worker": "background.js", "type": "module" },
+  "permissions": ["activeTab", "alarms", "scripting", "storage"]
+}

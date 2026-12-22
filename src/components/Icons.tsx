@@ -8,10 +8,10 @@ const base = (props: P) => ({
 
 export const Logo = (p: P) => (
   <svg {...base(p)} viewBox="0 0 64 64" stroke="none">
-    <rect width="64" height="64" rx="14" fill="var(--accent)" />
-    <circle cx="32" cy="32" r="15" fill="none" stroke="#fff" strokeWidth="5" />
-    <circle cx="32" cy="32" r="4" fill="#fff" />
-    <path d="M32 17v6M32 41v6M17 32h6M41 32h6" stroke="#fff" strokeWidth="4" strokeLinecap="round" />
+    <rect width="64" height="64" rx="14" fill="#1b1812" />
+    <circle cx="32" cy="32" r="15" fill="none" stroke="#f6bd6a" strokeWidth="5" />
+    <circle cx="32" cy="32" r="4" fill="#fff1d6" />
+    <path d="M32 17v6M32 41v6M17 32h6M41 32h6" stroke="#f6bd6a" strokeWidth="4" strokeLinecap="round" />
   </svg>
 );
 export const Key = (p: P) => <svg {...base(p)}><circle cx="7.5" cy="15.5" r="4.5" /><path d="m10.7 12.3 8.8-8.8M16 6l3 3M14 8l2 2" /></svg>;

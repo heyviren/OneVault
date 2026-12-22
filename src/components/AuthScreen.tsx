@@ -4,6 +4,7 @@ import { biometricEnabled, biometricError, biometricName, disableBiometric, unlo
 import { cloudConfigured, openCloud } from '../lib/cloud';
 import { unlockVault, type Unlocked } from '../lib/unlock';
 import { Avatar } from './Avatar';
+import { Orbits } from './Orbits';
 import { StrengthMeter } from './StrengthMeter';
 import { Eye, EyeOff, Face, Lock, Logo, Plus } from './Icons';
 
@@ -109,8 +110,9 @@ export function AuthScreen({ message, adding, onUnlocked, onForget }: Props) {
   const title = { choose: "Who's using OneVault?", unlock: 'Unlock your vault', signin: 'Welcome back', signup: users.length ? 'Add a user' : 'Create your vault', confirm: 'Check your email' }[mode];
 
   return (
-    <main className="auth">
-      <div className="auth__card">
+    <main className={`auth ${busy ? 'auth--busy' : ''}`}>
+      <Orbits />
+      <div className="auth__card" key={mode}>
         <div className="auth__brand">
           <Logo width={40} height={40} />
           <span>OneVault</span>

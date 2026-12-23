@@ -26,11 +26,11 @@ const CURVE = { name: 'ECDH', namedCurve: 'P-256' };
 // Keep only the public numbers, whatever else the JWK carries.
 const publicPart = ({ kty, crv, x, y }: JsonWebKey): JsonWebKey => ({ kty, crv, x, y });
 
-async function sharedKey(privateKey: CryptoKey, publicKey: JsonWebKey, use: KeyUsage): Promise<CryptoKey> {
+async function sharedKey(privateKey: CryptoKey, publicKey: JsonWebKey, use: KeyUsage, label: string): Promise<CryptoKey> {
   const pub = await crypto.subtle.importKey('jwk', publicPart(publicKey), CURVE, false, []);
   const bits = await crypto.subtle.deriveBits({ name: 'ECDH', public: pub }, privateKey, 256);
   const base = await crypto.subtle.importKey('raw', bits, 'HKDF', false, ['deriveKey']);
-  const info = new TextEncoder().encode('onevault-drop');
+  const info = new TextEncoder().encode(label);
   return crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info }, base, { name: 'AES-GCM', length: 256 }, false, [use]);
 }
 
@@ -43,18 +43,26 @@ export async function newDropKey(): Promise<DropKey> {
   };
 }
 
-export async function sealNote(publicKey: JsonWebKey, note: DroppedNote): Promise<Sealed> {
+/** Encrypt something that only the holder of the private key can open. The label keeps different uses apart. */
+export async function sealTo(publicKey: JsonWebKey, value: unknown, label: string): Promise<Sealed> {
   const once = (await crypto.subtle.generateKey(CURVE, true, ['deriveBits'])) as CryptoKeyPair;
-  const payload = await encryptJson(await sharedKey(once.privateKey, publicKey, 'encrypt'), note);
+  const payload = await encryptJson(await sharedKey(once.privateKey, publicKey, 'encrypt', label), value);
   return { ...payload, epk: publicPart(await crypto.subtle.exportKey('jwk', once.publicKey)) };
 }
+
+export async function openSealed<T>(privateKey: JsonWebKey, sealed: Sealed, label: string): Promise<T> {
+  const priv = await crypto.subtle.importKey('jwk', privateKey, CURVE, false, ['deriveBits']);
+  return decryptJson<T>(await sharedKey(priv, sealed.epk, 'decrypt', label), sealed);
+}
+
+const DROP = 'onevault-drop';
+export const sealNote = (publicKey: JsonWebKey, note: DroppedNote): Promise<Sealed> => sealTo(publicKey, note, DROP);
 
 /** Returns null if none of the keys fit. */
 export async function openNote(keys: DropKey[], sealed: Sealed): Promise<DroppedNote | null> {
   for (const key of keys) {
     try {
-      const priv = await crypto.subtle.importKey('jwk', key.privateKey, CURVE, false, ['deriveBits']);
-      return await decryptJson<DroppedNote>(await sharedKey(priv, sealed.epk, 'decrypt'), sealed);
+      return await openSealed<DroppedNote>(key.privateKey, sealed, DROP);
     } catch {
       // Try the next key.
     }

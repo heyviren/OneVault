@@ -1,4 +1,4 @@
-import { decryptJson, encryptJson, fromBase64, randomBytes, toBase64, type EncryptedPayload, type KdfParams } from './crypto';
+import { decryptJson, deriveKeyBytes, encryptJson, fromBase64, randomBytes, toBase64, type EncryptedPayload, type KdfParams } from './crypto';
 import type { EmergencyKey, VaultData } from './types';
 import { openWithSession } from './vault';
 
@@ -18,9 +18,7 @@ export async function hashToken(token: string): Promise<string> {
 
 /** Encrypt the vault key for one contact. This is the vault key only: it can't sign in or change anything. */
 export async function wrapVaultKey(contact: EmergencyKey, masterPassword: string, kdf: KdfParams): Promise<EncryptedPayload> {
-  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(masterPassword), 'PBKDF2', false, ['deriveBits']);
-  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: kdf.hash, iterations: kdf.iterations, salt: fromBase64(kdf.salt) }, base, 256);
-  return encryptJson(await linkKey(contact.key), toBase64(new Uint8Array(bits)));
+  return encryptJson(await linkKey(contact.key), toBase64(await deriveKeyBytes(masterPassword, kdf)));
 }
 
 export async function openEmergencyVault(link: EmergencyLink, wrapped: EncryptedPayload, payload: EncryptedPayload): Promise<VaultData> {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { listUsers, normalizeEmail } from '../lib/accounts';
 import { biometricEnabled, biometricError, biometricName, disableBiometric, unlockWithBiometric } from '../lib/biometric';
 import { cloudConfigured, openCloud } from '../lib/cloud';
+import { resetPassword, openRecoveryCode as openCode, type Recovery } from '../lib/recovery';
 import { unlockVault, type Unlocked } from '../lib/unlock';
 import { Avatar } from './Avatar';
 import { Orbits } from './Orbits';
@@ -17,7 +18,7 @@ interface Props {
 }
 
 const MIN_LENGTH = 10;
-type Mode = 'choose' | 'unlock' | 'signin' | 'signup' | 'confirm';
+type Mode = 'choose' | 'unlock' | 'signin' | 'signup' | 'confirm' | 'recover';
 
 export function AuthScreen({ message, adding, onUnlocked, onForget }: Props) {
   const [users, setUsers] = useState(listUsers);
@@ -28,6 +29,8 @@ export function AuthScreen({ message, adding, onUnlocked, onForget }: Props) {
   const [show, setShow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [code, setCode] = useState('');
+  const [recovery, setRecovery] = useState<Recovery | null>(null);
   const alive = useRef(true);
 
   useEffect(() => {
@@ -41,6 +44,8 @@ export function AuthScreen({ message, adding, onUnlocked, onForget }: Props) {
     setPassword('');
     setConfirm('');
     setShow(false);
+    setCode('');
+    setRecovery(null);
     setError('');
   };
 
@@ -70,6 +75,17 @@ export function AuthScreen({ message, adding, onUnlocked, onForget }: Props) {
       const cloud = openCloud(email);
       if (mode === 'signup' && (await cloud.signUp(password)).needsConfirmation) return switchMode('confirm');
       onUnlocked(await unlockVault(email, password, cloud));
+    });
+  };
+
+  const submitCode = (e: FormEvent) => {
+    e.preventDefault();
+    if (!recovery) return run(async () => setRecovery(await openCode(code)));
+    if (password.length < MIN_LENGTH) return setError(`Use at least ${MIN_LENGTH} characters.`);
+    if (password !== confirm) return setError('Passwords do not match.');
+    run(async () => {
+      const cloud = await resetPassword(recovery, password);
+      onUnlocked(await unlockVault(recovery.access.email, password, cloud));
     });
   };
 
@@ -107,7 +123,7 @@ export function AuthScreen({ message, adding, onUnlocked, onForget }: Props) {
     );
   }
 
-  const title = { choose: "Who's using OneVault?", unlock: 'Unlock your vault', signin: 'Welcome back', signup: users.length ? 'Add a user' : 'Create your vault', confirm: 'Check your email' }[mode];
+  const title = { choose: "Who's using OneVault?", unlock: 'Unlock your vault', signin: 'Welcome back', signup: users.length ? 'Add a user' : 'Create your vault', confirm: 'Check your email', recover: recovery ? 'Set a new master password' : 'Forgot your master password?' }[mode];
 
   return (
     <main className={`auth ${busy ? 'auth--busy' : ''}`}>
@@ -139,6 +155,43 @@ export function AuthScreen({ message, adding, onUnlocked, onForget }: Props) {
               ))}
             </ul>
             <button className="btn btn--block" onClick={() => switchMode('signup', '')}><Plus /> Add user</button>
+          </>
+        )}
+
+        {mode === 'recover' && (
+          <>
+            <form onSubmit={submitCode} className="stack">
+              {recovery ? (
+                <>
+                  <p className="muted">Your code works. Choose a new master password for <strong>{recovery.access.email}</strong>.</p>
+                  <input type="email" autoComplete="username" value={recovery.access.email} readOnly hidden />
+                  <label className="field">
+                    <span>New master password</span>
+                    <div className="input-group">
+                      <input type={show ? 'text' : 'password'} autoComplete="new-password" autoCapitalize="none" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} required />
+                      <button type="button" className="icon-btn" onClick={() => setShow(!show)} aria-label={show ? 'Hide password' : 'Show password'}>{show ? <EyeOff /> : <Eye />}</button>
+                    </div>
+                  </label>
+                  <StrengthMeter password={password} />
+                  <label className="field">
+                    <span>Confirm new master password</span>
+                    <input type={show ? 'text' : 'password'} autoComplete="new-password" autoCapitalize="none" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
+                  </label>
+                </>
+              ) : (
+                <>
+                  <p className="muted">Enter the recovery code you printed or wrote down. You can then set a new master password.</p>
+                  <label className="field">
+                    <span>Recovery code</span>
+                    <textarea className="mono" rows={2} autoFocus autoComplete="off" autoCapitalize="characters" spellCheck={false} value={code} onChange={(e) => setCode(e.target.value)} required />
+                  </label>
+                </>
+              )}
+              {error && <p className="error" role="alert">{error}</p>}
+              <button className="btn btn--primary btn--block" disabled={busy}><Lock /> {busy ? 'Working…' : recovery ? 'Save and open my vault' : 'Continue'}</button>
+            </form>
+            {!recovery && <p className="small muted">No code? Nobody can reset your password for you. If Face ID, a fingerprint or Windows Hello still opens OneVault on one of your devices, use that and copy out what you need. Someone you gave emergency access can also read your vault.</p>}
+            <div className="auth__links"><button className="link" onClick={() => switchMode(users.length > 1 ? 'choose' : users.length ? 'unlock' : 'signin', users.length === 1 ? users[0] : '')}>Back</button></div>
           </>
         )}
 
@@ -197,7 +250,7 @@ export function AuthScreen({ message, adding, onUnlocked, onForget }: Props) {
                     <span>Confirm master password</span>
                     <input type={show ? 'text' : 'password'} autoComplete="new-password" autoCapitalize="none" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
                   </label>
-                  <p className="notice">There is no password reset. If you forget your master password, your vault cannot be recovered.</p>
+                  <p className="notice">Nobody can reset this password for you. Once you are in, make a recovery code in Settings, in case you forget it.</p>
                 </>
               )}
               {error && <p className="error" role="alert">{error}</p>}
@@ -207,6 +260,7 @@ export function AuthScreen({ message, adding, onUnlocked, onForget }: Props) {
             </form>
 
             <div className="auth__links">
+              {mode !== 'signup' && <button className="link" onClick={() => switchMode('recover')}>Forgot your master password?</button>}
               {mode === 'unlock' && (
                 <>
                   <button className="link" onClick={() => switchMode(users.length > 1 ? 'choose' : 'signup', '')}>{users.length > 1 ? 'Switch user' : 'Add user'}</button>

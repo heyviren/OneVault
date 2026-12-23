@@ -795,3 +795,8 @@ input:not([type='checkbox']):not([type='range']):focus, select:focus, textarea:f
 }
 @media (min-width: 821px) { .page .find__open { display: none; } }
 @media print { .create, .find { display: none !important; } }
+
+/* ---------- recovery code ---------- */
+.recovery { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; user-select: all; }
+.recovery span { padding: 10px 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--field); text-align: center; font-size: 1.1rem; font-weight: 650; letter-spacing: 0.06em; }
+.auth textarea { resize: none; letter-spacing: 0.04em; }

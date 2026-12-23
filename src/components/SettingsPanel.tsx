@@ -5,6 +5,7 @@ import { isAppleMobile, isInstalled } from '../lib/device';
 import { loginsToCsv } from '../lib/exportCsv';
 import type { VaultData } from '../lib/types';
 import { entriesFromCsv, withoutDuplicates } from '../lib/importCsv';
+import { savedTheme, saveTheme, THEMES, type Theme } from '../lib/theme';
 import { isVaultFile, newSession, openVaultFile, sealVault, type Session } from '../lib/vault';
 import { downloadJson, downloadText } from '../lib/download';
 import { Avatar } from './Avatar';
@@ -201,6 +202,8 @@ export function SettingsPanel({ onShareNotes, cloud, email, onLock, onSignOut, o
   const [deletePw, setDeletePw] = useState('');
   const [deleting, setDeleting] = useState(false);
 
+  const [theme, setTheme] = useState(savedTheme);
+
   return (
     <div className="page__inner">
       <h1>Settings</h1>
@@ -214,6 +217,16 @@ export function SettingsPanel({ onShareNotes, cloud, email, onLock, onSignOut, o
           <button className="btn" onClick={onLock}>Lock or switch user</button>
           <button className="btn" onClick={onSignOut}>Sign out and remove from this device</button>
         </div>
+      </section>
+
+      <section className="panel stack">
+        <h2>Appearance</h2>
+        <div className="segments" role="group" aria-label="Appearance">
+          {(Object.keys(THEMES) as Theme[]).map((t) => (
+            <button key={t} className={theme === t ? 'active' : ''} aria-pressed={theme === t} onClick={() => { saveTheme(t); setTheme(t); }}>{THEMES[t].label}</button>
+          ))}
+        </div>
+        <p className="muted">{THEMES[theme].about}</p>
       </section>
 
       {isAppleMobile() && !isInstalled() && (

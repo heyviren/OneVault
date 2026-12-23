@@ -40,7 +40,7 @@ self.addEventListener('fetch', (event) => {
         async () => (await caches.match('/')) ?? Response.error(),
       ),
     );
-  } else if (/^\/assets\/|\.(png|svg|webmanifest)$/.test(url.pathname)) {
+  } else if (/^\/assets\/|^\/theme\.js$|\.(png|svg|webmanifest)$/.test(url.pathname)) {
     event.respondWith(caches.match(request).then((hit) => hit ?? fetch(request)));
   }
 });

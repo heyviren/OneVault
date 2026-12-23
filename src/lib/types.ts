@@ -116,6 +116,16 @@ export interface RecordEntry extends BaseEntry {
   type: 'record';
   kind: string;
   fields: Record<string, string>;
+  /** For a person: calls, meetings and other times the user was in touch. */
+  moments?: Moment[];
+}
+
+export interface Moment {
+  id: string;
+  /** YYYY-MM-DD in the user's own time zone. */
+  day: string;
+  kind: 'call' | 'message' | 'met' | 'email' | 'note';
+  text: string;
 }
 
 export type Entry = LoginEntry | CardEntry | NoteEntry | IdentityEntry | BankEntry | RecordEntry;

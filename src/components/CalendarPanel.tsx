@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { isOverdue } from '../lib/assistant';
 import { byDay, dayKey, monthDays, timeKey, weekStart } from '../lib/calendar';
+import { birthdaysOn, type PersonEntry } from '../lib/people';
 import { pushOn } from '../lib/push';
 import type { SharedList } from '../lib/useAssistantItems';
 import { Back, Plus } from './Icons';
@@ -14,7 +15,7 @@ const nextHour = () => {
   return timeKey(d);
 };
 
-export function CalendarPanel({ list, email, onOpenSettings }: { list: SharedList; email: string; onOpenSettings: () => void }) {
+export function CalendarPanel({ list, people, email, onOpenPerson, onOpenSettings }: { list: SharedList; people: PersonEntry[]; onOpenPerson: (id: string) => void; email: string; onOpenSettings: () => void }) {
   const today = dayKey(new Date());
   const { reload } = list;
   useEffect(() => { reload(); }, [reload]);
@@ -26,6 +27,7 @@ export function CalendarPanel({ list, email, onOpenSettings }: { list: SharedLis
   const firstDay = useMemo(() => weekStart(), []);
   const days = useMemo(() => byDay(list.items ?? []), [list.items]);
   const cells = monthDays(month.getFullYear(), month.getMonth(), firstDay);
+  const withBirthday = useMemo(() => people.filter((p) => p.fields.birthday), [people]);
   const undated = (list.items ?? []).filter((i) => i.kind === 'reminder' && !i.due_at && !i.deleted_at && !i.done);
   const late = (list.items ?? []).filter((i) => isOverdue(i) && dayKey(new Date(i.due_at!)) !== selected);
   const onDay = days.get(selected) ?? [];
@@ -57,21 +59,23 @@ export function CalendarPanel({ list, email, onOpenSettings }: { list: SharedLis
           const key = dayKey(d);
           const items = days.get(key) ?? [];
           const open = items.filter((i) => !i.done);
+          const birthdays = birthdaysOn(withBirthday, key);
           return (
             <button
               key={key}
               className={`calendar__day ${d.getMonth() !== month.getMonth() ? 'outside' : ''} ${key === today ? 'today' : ''} ${key === selected ? 'selected' : ''}`}
               aria-pressed={key === selected}
               aria-current={key === today ? 'date' : undefined}
-              aria-label={`${d.toLocaleDateString(undefined, { dateStyle: 'full' })}${items.length ? `, ${items.length} reminder${items.length > 1 ? 's' : ''}` : ''}`}
+              aria-label={`${d.toLocaleDateString(undefined, { dateStyle: 'full' })}${items.length ? `, ${items.length} reminder${items.length > 1 ? 's' : ''}` : ''}${birthdays.map((p) => `, ${p.title}'s birthday`).join('')}`}
               onClick={() => select(d)}
             >
               <span className="calendar__number">{d.getDate()}</span>
               <span className="calendar__titles" aria-hidden="true">
+                {birthdays.slice(0, 1).map((p) => <span key={p.id} className="birthday">🎂 {p.title}</span>)}
                 {open.slice(0, 2).map((i) => <span key={i.id} className={isOverdue(i) ? 'late' : ''}>{i.title}</span>)}
                 {open.length > 2 && <em>+{open.length - 2}</em>}
               </span>
-              <span className="calendar__dots" aria-hidden="true">{items.slice(0, 3).map((i) => <i key={i.id} className={i.done ? 'done' : isOverdue(i) ? 'late' : ''} />)}</span>
+              <span className="calendar__dots" aria-hidden="true">{birthdays.length > 0 && <i className="birthday" />}{items.slice(0, 3).map((i) => <i key={i.id} className={i.done ? 'done' : isOverdue(i) ? 'late' : ''} />)}</span>
             </button>
           );
         })}
@@ -102,6 +106,7 @@ export function CalendarPanel({ list, email, onOpenSettings }: { list: SharedLis
             <p className="small muted">Reminders are not end-to-end encrypted, so keep passwords out of them.</p>
           </>
         )}
+        {birthdaysOn(withBirthday, selected).map((p) => <p key={p.id}>🎂 <button className="link" onClick={() => onOpenPerson(p.id)}>{p.title}</button>'s birthday</p>)}
         {onDay.length > 0 ? <div>{onDay.map((i) => <ItemRow key={i.id} item={i} list={list} />)}</div> : !adding && <p className="muted">Nothing on this day.</p>}
         {!pushOn(email) && <p className="small muted">Notifications are off on this device. <button className="link" onClick={onOpenSettings}>Turn on in Settings</button></p>}
       </section>

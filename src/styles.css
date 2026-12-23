@@ -569,12 +569,13 @@ input:not([type='checkbox']):not([type='range']):focus, select:focus, textarea:f
   .detail > * { animation-name: push; }
   .items li { box-shadow: none; }
   /* One light slides between the tabs. */
-  .tabbar::before { content: ''; position: absolute; top: 5px; bottom: 5px; left: 5px; width: calc((100% - 10px) / 5); border-radius: 19px; background: var(--accent-soft); box-shadow: 0 0 18px var(--glow); opacity: 0; transition: transform 0.5s var(--spring), opacity 0.2s; }
+  .tabbar::before { content: ''; position: absolute; top: 5px; bottom: 5px; left: 5px; width: calc((100% - 10px) / 6); border-radius: 19px; background: var(--accent-soft); box-shadow: 0 0 18px var(--glow); opacity: 0; transition: transform 0.5s var(--spring), opacity 0.2s; }
   .tabbar:has(.active)::before { opacity: 1; }
   .tabbar:has(:nth-child(2).active)::before { transform: translateX(100%); }
   .tabbar:has(:nth-child(3).active)::before { transform: translateX(200%); }
   .tabbar:has(:nth-child(4).active)::before { transform: translateX(300%); }
   .tabbar:has(:nth-child(5).active)::before { transform: translateX(400%); }
+  .tabbar:has(:nth-child(6).active)::before { transform: translateX(500%); }
   .tabbar__item.active svg { transform: translateY(-1px) scale(1.08); }
   .tabbar__item svg { transition: transform 0.4s var(--spring); }
 }
@@ -588,3 +589,19 @@ input:not([type='checkbox']):not([type='range']):focus, select:focus, textarea:f
   .app::before { display: none; }
   * { animation: none !important; }
 }
+
+/* ---------- people ---------- */
+.person .entry__header .user-avatar { width: 44px; height: 44px; font-size: 1.15rem; }
+.person__reach, .people__groups { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+.person__reach a { color: var(--text); text-decoration: none; }
+.person__due { color: var(--warn); font-weight: 600; }
+.people { list-style: none; margin: 0 -10px; padding: 0; }
+.people .item { min-width: 0; }
+.people__due { display: flex; align-items: center; gap: 4px; }
+.people__due .btn { flex: none; padding-inline: 12px; }
+.timeline { list-style: none; margin: 0; padding: 0 0 0 18px; border-left: 2px solid var(--border); }
+.timeline li { position: relative; padding: 4px 0 10px; }
+.timeline li::before { content: ''; position: absolute; left: -24px; top: 16px; width: 10px; height: 10px; border-radius: 50%; background: var(--gold); }
+.timeline p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.calendar__dots .birthday { background: var(--gold); }
+@media (max-width: 400px) { .tabbar__item { font-size: 0.62rem; } }

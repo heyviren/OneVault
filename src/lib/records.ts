@@ -12,6 +12,10 @@ export interface RecordField {
 
 /** Kinds of item that are only a list of fields. A new kind needs nothing more than an entry here. */
 export const RECORD_KINDS: Record<string, { label: string; example: string; subtitle: string; fields: RecordField[] }> = {
+  person: { label: 'Person', example: 'Priya Sharma', subtitle: 'company', fields: [
+    { key: 'phone', label: 'Phone' }, { key: 'email', label: 'Email' }, { key: 'birthday', label: 'Birthday', kind: 'date' },
+    { key: 'every', label: 'Keep in touch', kind: 'choice', options: ['Never', 'Every week', 'Every 2 weeks', 'Every month', 'Every 3 months', 'Every 6 months', 'Every year'] },
+    { key: 'company', label: 'Company' }, { key: 'role', label: 'Job' }, { key: 'met', label: 'How you met' }, { key: 'address', label: 'Address' }, { key: 'website', label: 'Website', kind: 'url' }] },
   wifi: { label: 'Wi-Fi', example: 'Home Wi-Fi', subtitle: 'network', fields: [
     { key: 'network', label: 'Network name' }, { key: 'password', label: 'Password', kind: 'secret' },
     { key: 'security', label: 'Security', kind: 'choice', options: ['WPA / WPA2 / WPA3', 'WEP', 'None'] }, { key: 'hidden', label: 'Hidden network', kind: 'choice', options: ['No', 'Yes'] },

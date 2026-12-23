@@ -56,6 +56,17 @@ export function analyzeHealth(all: Entry[], now = Date.now()): Health {
   return { weak, reused, old, expiring, insecure };
 }
 
+/** Out of 100, or null without passwords. A login loses points for its worst problem only. */
+export function securityScore(entries: Entry[], health: Health, no2fa: Set<string>, breached: Set<string> | null): number | null {
+  const logins = entries.filter((e) => e.type === 'login' && !e.deletedAt && !e.archivedAt && e.password);
+  const lost = logins.reduce((sum, { id }) => {
+    if (breached?.has(id) || health.weak.has(id)) return sum + 1;
+    if (health.reused.has(id)) return sum + 0.7;
+    return sum + (no2fa.has(id) || health.old.has(id) ? 0.2 : 0);
+  }, 0);
+  return logins.length ? Math.round(100 * (1 - lost / logins.length)) : null;
+}
+
 export function hostOf(url: string): string {
   if (!url) return '';
   try {

@@ -11,6 +11,9 @@ import { blankItem, ItemForm, nextHour } from './ItemForm';
 import { ItemRow } from './ItemRow';
 import { birthdayLine, lastLine, showDay } from './PersonCard';
 import { typeIcon } from './typeMeta';
+import { useNow, Widgets, type WidgetActions } from './Widgets';
+import type { Health } from '../lib/health';
+import type { Widget } from '../lib/types';
 
 export function DaySwitch({ page, onGo }: { page: 'today' | 'calendar'; onGo: (p: 'today' | 'calendar') => void }) {
   return (
@@ -41,17 +44,22 @@ export function KeyDateRow({ date, today, onOpen }: { date: KeyDate; today: stri
   );
 }
 
-interface Props {
+interface Props extends WidgetActions {
+  clipboardClearSeconds: number;
+  widgets: Widget[] | undefined;
+  onSaveWidgets: (w: Widget[]) => void;
+  health: Health;
+  no2fa: Set<string>;
+  breached: Set<string> | null;
   entries: Entry[];
   people: PersonEntry[];
   list: SharedList;
-  onOpenPerson: (id: string) => void;
-  onOpenEntry: (id: string) => void;
   onGo: (p: 'today' | 'calendar') => void;
 }
 
-export function TodayPanel({ entries, people, list, onOpenPerson, onOpenEntry, onGo }: Props) {
-  const today = dayKey(new Date());
+export function TodayPanel({ entries, people, list, onGo, clipboardClearSeconds, widgets, onSaveWidgets, health, no2fa, breached, ...actions }: Props) {
+  const { onOpenPerson, onOpenEntry } = actions;
+  const today = dayKey(new Date(useNow(20_000)));
   const week = addDays(today, 7);
   const { reload } = list;
   useEffect(() => { reload(); }, [reload]);
@@ -82,7 +90,9 @@ export function TodayPanel({ entries, people, list, onOpenPerson, onOpenEntry, o
       </header>
       {list.error && <p className="error" role="alert">{list.error}</p>}
 
-      <section className="panel stack" aria-label="Reminders today">
+      <Widgets clipboardClearSeconds={clipboardClearSeconds} saved={widgets} onSave={onSaveWidgets} entries={entries} people={people} list={list} health={health} no2fa={no2fa} breached={breached} {...actions} />
+
+      <section id="reminders" className="panel stack" aria-label="Reminders today">
         <div className="health__row">
           <h2>Reminders</h2>
           {!adding && <button className="btn btn--primary" onClick={() => setAdding(true)}><Plus /> Add reminder</button>}

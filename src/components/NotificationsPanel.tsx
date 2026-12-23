@@ -22,7 +22,7 @@ export function NotificationsPanel({ cloud, email }: { cloud: Cloud; email: stri
 
   return (
     <section className="panel stack">
-      <h2>Notifications</h2>
+      <h2 id="set-notifications" tabIndex={-1}>Notifications</h2>
       {support === 'install' ? (
         <p className="muted">On iPhone and iPad, first add OneVault to your Home Screen: tap Share, then Add to Home Screen. Open it from there and come back to this page.</p>
       ) : support === 'none' ? (

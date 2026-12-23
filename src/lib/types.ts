@@ -161,6 +161,8 @@ export interface VaultSettings {
   widgets?: Widget[];
   /** Merged apart from the other settings, so moving a tile never brings back an old setting. */
   widgetsAt?: number;
+  /** What the setup guide can't see for itself. Once true, it stays true. */
+  setup?: { hidden?: boolean; kit?: boolean };
   money?: MoneySettings;
   /** Merged apart from the other settings, like widgets. */
   moneyAt?: number;

@@ -21,7 +21,9 @@ export function mergeVaults(local: VaultData, remote: VaultData): VaultData {
   const cutoff = Date.now() - 90 * 86_400_000;
   for (const id of Object.keys(deleted)) if (deleted[id] < cutoff) delete deleted[id];
 
-  const settings = (remote.settings.updatedAt ?? 0) > (local.settings.updatedAt ?? 0) ? remote.settings : local.settings;
+  const newest = (remote.settings.updatedAt ?? 0) > (local.settings.updatedAt ?? 0) ? remote.settings : local.settings;
+  const { widgets, widgetsAt } = (remote.settings.widgetsAt ?? 0) > (local.settings.widgetsAt ?? 0) ? remote.settings : local.settings;
+  const settings = widgetsAt ? { ...newest, widgets, widgetsAt } : newest;
   const dropKeys = mergeDropKeys(local.dropKeys, remote.dropKeys);
   const emergency = [...new Map([...(remote.emergency ?? []), ...(local.emergency ?? [])].map((k) => [k.id, k])).values()];
   return { entries, settings, deleted, ...(dropKeys.length > 0 && { dropKeys }), ...(emergency.length > 0 && { emergency }) };

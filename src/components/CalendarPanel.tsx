@@ -11,12 +11,12 @@ import { ItemRow } from './ItemRow';
 import { DaySwitch, KeyDateRow } from './TodayPanel';
 import type { Entry } from '../lib/types';
 
-export function CalendarPanel({ list, entries, people, email, onOpenEntry, onGo, onOpenPerson, onOpenSettings }: { list: SharedList; entries: Entry[]; onOpenEntry: (id: string) => void; onGo: (p: 'today' | 'calendar') => void; people: PersonEntry[]; onOpenPerson: (id: string) => void; email: string; onOpenSettings: () => void }) {
+export function CalendarPanel({ list, entries, people, email, onOpenEntry, onGo, onOpenPerson, onOpenSettings, startDay }: { startDay?: string | null; list: SharedList; entries: Entry[]; onOpenEntry: (id: string) => void; onGo: (p: 'today' | 'calendar') => void; people: PersonEntry[]; onOpenPerson: (id: string) => void; email: string; onOpenSettings: () => void }) {
   const today = dayKey(new Date());
   const { reload } = list;
   useEffect(() => { reload(); }, [reload]);
-  const [selected, setSelected] = useState(today);
-  const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  const [selected, setSelected] = useState(startDay ?? today);
+  const [month, setMonth] = useState(() => { const d = new Date(`${selected}T12:00`); return new Date(d.getFullYear(), d.getMonth(), 1); });
   // Changing the key replays the slide in the direction of travel.
   const [slide, setSlide] = useState({ n: 0, by: 0 });
   const [adding, setAdding] = useState(false);

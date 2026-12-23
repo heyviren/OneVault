@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { deleteForever, duplicateEntry, parseTags, prepareForSave, searchText, toggleNoteLine } from '../lib/entries';
 import { openChecks, parseMarkdownFile, preview } from '../lib/notes';
-import type { Entry, EntryType, NoteEntry, VaultData } from '../lib/types';
+import type { Entry, EntryType, NoteEntry, VaultData, Widget } from '../lib/types';
 import { emptyEntry } from '../lib/types';
 import type { Session } from '../lib/vault';
 import type { DropKey } from '../lib/dropbox';
@@ -33,7 +33,7 @@ import { PeoplePanel } from './PeoplePanel';
 import { SettingsPanel } from './SettingsPanel';
 import { useToast } from './Toast';
 import { TYPE_META, typeIcon, typeLabel } from './typeMeta';
-import { Archive, Calendar, Checklist, Clock, Dice, File as FileIcon, Folder, Gear, Grid, Key, Lock, Logo, Plus, Refresh, Search, Shield, Spark, Star, Tag, Trash, Users, Warn } from './Icons';
+import { Archive, Calendar, Checklist, Clock, Dice, File as FileIcon, Folder, Gear, Grid, House, Key, Lock, Logo, Plus, Refresh, Search, Shield, Spark, Star, Tag, Trash, Users, Warn } from './Icons';
 
 type Filter = 'all' | 'favorites' | 'archive' | 'trash' | EntryType | HealthFilter | 'todo' | 'files' | 'subscriptions' | `tag:${string}` | `folder:${string}`;
 type Page = 'vault' | 'people' | 'today' | 'calendar' | 'health' | 'assistant' | 'codes' | 'generator' | 'settings';
@@ -96,8 +96,8 @@ interface Props {
 const STATUS_LABEL: Record<SyncStatus, string> = { synced: 'Synced', saving: 'Saving…', offline: 'Offline · will retry' };
 
 export function VaultView({ cloud, data, session, email, status, onChange, onLock, onSignOut, onAddUser, onEnableDrops, onMoveToVault, onShareNotes, onChangePassword, onDeleteAccount }: Props) {
-  // Notifications open the app at #calendar.
-  const [page, setPage] = useState<Page>(() => (location.hash === '#calendar' ? 'today' : 'vault'));
+  const [page, setPage] = useState<Page>('today');
+  const [startDay, setStartDay] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -295,6 +295,16 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
     toast.show(undo ? 'Back in your vault' : 'Archived', { label: 'Undo', run: () => patch(entry.id, { archivedAt: undo }) });
   };
 
+  const saveWidgets = (widgets: Widget[]) => {
+    dataRef.current = { ...dataRef.current, settings: { ...dataRef.current.settings, widgets, widgetsAt: Date.now() } };
+    onChange(dataRef.current);
+  };
+  const tickLine = (note: NoteEntry, line: number) => {
+    const flip = (from: string) => writeNote(note, (n) => (n.notes === from ? { ...n, notes: toggleNoteLine(from, line), updatedAt: Math.max(Date.now(), n.updatedAt + 1) } : n), { leaving: true });
+    flip(note.notes);
+    toast.show('Ticked off', { label: 'Undo', run: () => flip(toggleNoteLine(note.notes, line)) });
+  };
+
   // --- acting on several items
   const [picked, setPicked] = useState<Set<string> | null>(null);
   const chosen = visible.filter((e) => picked?.has(e.id));
@@ -368,6 +378,8 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
     setPicked(null);
     setPersonId(null);
     setNewPerson(0);
+    setStartDay(null);
+    tabbar.current?.classList.remove('tabbar--small');
   };
 
   const navItem = (f: Filter, label: string, Icon: typeof Key, count = 0) => (
@@ -391,13 +403,29 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
   const newNote = draft?.isNew && draft.entry.type === 'note' ? draft.entry : null;
   const note = newNote ?? (!draft && selected?.type === 'note' && !selected.deletedAt ? selected : null);
 
+  // Like iOS, the tab bar shrinks while scrolling down and comes back on the way up.
+  const tabbar = useRef<HTMLElement>(null);
+  const lastTop = useRef(0);
+  const onScroll = (e: React.UIEvent) => {
+    const el = e.target as HTMLElement;
+    if (!el.matches('.page, .items, .detail, .trash')) return;
+    const top = Math.max(0, Math.min(el.scrollTop, el.scrollHeight - el.clientHeight));
+    if (Math.abs(top - lastTop.current) < 8) return;
+    tabbar.current?.classList.toggle('tabbar--small', top > lastTop.current && top > 40);
+    lastTop.current = top;
+  };
+
   const showDetail = page === 'vault' && (draft !== null || selected !== null);
 
   return (
-    <div className={`app ${showDetail ? 'app--detail' : ''} ${page !== 'vault' ? 'app--page' : ''}`}>
+    <div onScrollCapture={onScroll} className={`app ${showDetail ? 'app--detail' : ''} ${page !== 'vault' ? 'app--page' : ''}`}>
       <aside className="sidebar">
         <div className="sidebar__brand"><Logo width={28} height={28} /> OneVault</div>
         <nav className="nav">
+          <button className={`nav__item ${page === 'today' ? 'active' : ''}`} onClick={() => go('today')}>
+            <House /> <span>Home</span>
+            {overdue > 0 && <span className="badge badge--warn">{overdue}</span>}
+          </button>
           {navItem('all', 'All items', Grid, counts.all)}
           {navItem('favorites', 'Favorites', Star, counts.favorites)}
           <button className={`nav__item ${page === 'people' ? 'active' : ''}`} onClick={() => go('people')}>
@@ -412,10 +440,6 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
           {tags.length > 0 && <div className="nav__heading">Tags</div>}
           {tags.map((t) => navItem(`tag:${t}`, t, Tag))}
           <div className="nav__heading">Tools</div>
-          <button className={`nav__item ${page === 'today' ? 'active' : ''}`} onClick={() => go('today')}>
-            <Checklist /> <span>Today</span>
-            {overdue > 0 && <span className="badge badge--warn">{overdue}</span>}
-          </button>
           <button className={`nav__item ${page === 'calendar' ? 'active' : ''}`} onClick={() => go('calendar')}>
             <Calendar /> <span>Calendar</span>
           </button>
@@ -444,8 +468,9 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
 
       {page === 'generator' && <section className="page"><GeneratorPanel email={email} clipboardClearSeconds={data.settings.clipboardClearSeconds} /></section>}
       {page === 'codes' && <section className="page"><CodesPanel entries={data.entries} clipboardClearSeconds={data.settings.clipboardClearSeconds} onOpen={(id) => { go('vault', 'all'); setSelectedId(id); }} /></section>}
-      {page === 'today' && <section className="page"><TodayPanel entries={data.entries} people={people} list={assistant} onOpenPerson={openPerson} onOpenEntry={openEntry} onGo={go} /></section>}
-      {page === 'calendar' && <section className="page"><CalendarPanel entries={data.entries} onOpenEntry={openEntry} onGo={go} people={people} onOpenPerson={openPerson} list={assistant} email={email} onOpenSettings={() => go('settings')} /></section>}
+      {page === 'today' && <section className="page"><TodayPanel entries={data.entries} people={people} list={assistant} health={health} no2fa={no2fa} breached={breached} widgets={data.settings.widgets} onSaveWidgets={saveWidgets} clipboardClearSeconds={data.settings.clipboardClearSeconds}
+        onTickLine={tickLine} onOpenPerson={openPerson} onOpenEntry={openEntry} onOpenDay={(day) => { go('calendar'); setStartDay(day); }} onOpenPage={go} onGo={go} /></section>}
+      {page === 'calendar' && <section className="page"><CalendarPanel startDay={startDay} entries={data.entries} onOpenEntry={openEntry} onGo={go} people={people} onOpenPerson={openPerson} list={assistant} email={email} onOpenSettings={() => go('settings')} /></section>}
       {page === 'people' && (
         <section className="page">
           <PeoplePanel entries={data.entries} list={assistant} clipboardClearSeconds={data.settings.clipboardClearSeconds} openId={personId} startNew={newPerson} onOpen={setPersonId}
@@ -655,10 +680,10 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
         </>
       )}
 
-      <nav className="tabbar" aria-label="Main">
+      <nav ref={tabbar} className="tabbar" aria-label="Main">
+        {tab('today', 'Home', House, overdue, page === 'calendar')}
         {tab('vault', 'Vault', Grid)}
         {tab('people', 'People', Users, peopleDue)}
-        {tab('today', 'Calendar', Calendar, overdue, page === 'calendar')}
         {tab('assistant', 'Assistant', Spark)}
         {tab('health', 'Security', Shield, issues)}
         {tab('settings', 'Settings', Gear)}

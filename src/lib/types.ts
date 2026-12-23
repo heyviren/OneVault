@@ -137,11 +137,21 @@ export interface EmergencyKey {
   key: string;
 }
 
+/** A tile on the Home page. */
+export interface Widget {
+  id: string;
+  wide: boolean;
+}
+
 export interface VaultSettings {
   autoLockMinutes: number; // 0 = never
   clipboardClearSeconds: number; // 0 = never
   /** Connected assistants may read and edit secure notes. */
   shareNotes?: boolean;
+  /** The Home page's tiles in order; missing until the user changes them. */
+  widgets?: Widget[];
+  /** Merged apart from the other settings, so moving a tile never brings back an old setting. */
+  widgetsAt?: number;
   /** Last change time, so the newest settings win when devices merge. */
   updatedAt?: number;
 }

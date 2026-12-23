@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { breachCount } from '../lib/breach';
 import { ScoreRing } from './ScoreRing';
-import type { Health } from '../lib/health';
+import { securityScore, type Health } from '../lib/health';
 import type { Entry } from '../lib/types';
 
 export type HealthFilter = 'weak' | 'reused' | 'old' | 'expiring' | 'breached' | 'no2fa' | 'insecure';
@@ -42,15 +42,7 @@ export function HealthPanel({ entries, health, no2fa, breached, onBreached, onOp
     }
   };
 
-  const logins = entries.filter((e) => e.type === 'login' && !e.deletedAt && !e.archivedAt && e.password);
-  // A login loses points for its worst problem only.
-  const lost = logins.reduce((sum, { id }) => {
-    if (breached?.has(id) || health.weak.has(id)) return sum + 1;
-    if (health.reused.has(id)) return sum + 0.7;
-    if (no2fa.has(id)) return sum + 0.2;
-    return sum + (health.old.has(id) ? 0.2 : 0);
-  }, 0);
-  const score = logins.length ? Math.round(100 * (1 - lost / logins.length)) : null;
+  const score = securityScore(entries, health, no2fa, breached);
 
   const row = (f: HealthFilter, title: string, text: string, count: number) => (
     <div className="kv health__row">

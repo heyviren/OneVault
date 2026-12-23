@@ -3,11 +3,13 @@ import { isOverdue } from '../lib/assistant';
 import { dayKey } from '../lib/calendar';
 import { copySecret } from '../lib/clipboard';
 import { keyDates, keyDatesBetween, keyDatesOn, repeatsOn } from '../lib/dates';
+import { liveExpenses, mainCurrency, money, monthOf, monthReport } from '../lib/expenses';
+import { Meter } from './ExpensesPanel';
 import { securityScore, type Health } from '../lib/health';
 import { DEFAULT_GENERATOR, generatePassword } from '../lib/password';
 import { addDays, birthdaysOn, daysBetween, type PersonEntry } from '../lib/people';
 import { parseTotp, totpCode } from '../lib/totp';
-import type { Entry, LoginEntry, NoteEntry, Widget } from '../lib/types';
+import type { Entry, LoginEntry, MoneySettings, NoteEntry, Widget } from '../lib/types';
 import type { SharedList } from '../lib/useAssistantItems';
 import { canResize, codeLogins, countdown, moveWidget, newestChecklist, nextBirthdays, openReminders, smartCards, toCatchUp, WIDGETS, widgetLayout, type SmartCard, type WidgetId } from '../lib/widgets';
 import { Back, Copy, Plus, Refresh } from './Icons';
@@ -20,12 +22,13 @@ export interface WidgetActions {
   onOpenEntry: (id: string) => void;
   onOpenPerson: (id: string) => void;
   onOpenDay: (day: string) => void;
-  onOpenPage: (p: 'today' | 'health' | 'people' | 'codes' | 'generator') => void;
+  onOpenPage: (p: 'today' | 'health' | 'people' | 'codes' | 'generator' | 'expenses') => void;
   onTickLine: (note: NoteEntry, line: number) => void;
 }
 interface Props extends WidgetActions {
   clipboardClearSeconds: number;
   saved: Widget[] | undefined;
+  money: MoneySettings | undefined;
   onSave: (w: Widget[]) => void;
   entries: Entry[];
   people: PersonEntry[];
@@ -116,7 +119,7 @@ function NewPassword({ clear }: { clear: number }) {
 }
 
 /** Live tiles the user can add, remove, resize and put in order. The layout is part of the encrypted vault. */
-export function Widgets({ clipboardClearSeconds, saved, onSave, entries, people, list, health, no2fa, breached, onOpenEntry, onOpenPerson, onOpenDay, onOpenPage, onTickLine }: Props) {
+export function Widgets({ clipboardClearSeconds, money: moneySettings, saved, onSave, entries, people, list, health, no2fa, breached, onOpenEntry, onOpenPerson, onOpenDay, onOpenPage, onTickLine }: Props) {
   const now = useNow(20_000);
   const today = dayKey(new Date(now));
   const toast = useToast();
@@ -129,6 +132,12 @@ export function Widgets({ clipboardClearSeconds, saved, onSave, entries, people,
   const dates = useMemo(() => keyDates(entries), [entries]);
   const score = useMemo(() => securityScore(entries, health, no2fa, breached), [entries, health, no2fa, breached]);
 
+  const spending = useMemo(() => {
+    const all = liveExpenses(entries);
+    const currency = mainCurrency(moneySettings, all);
+    return { any: all.length > 0, currency, ...monthReport(all, monthOf(today), currency, moneySettings, today) };
+  }, [entries, moneySettings, today]);
+
   const tick = async (id: string, repeat: boolean, due: string | null) => {
     if (await list.change(() => list.cloud.updateAssistantItem(id, { done: true }))) {
       toast.show(repeat ? 'Done. It will come back on its next date.' : 'Done', { label: 'Undo', run: () => { list.change(() => list.cloud.updateAssistantItem(id, repeat ? { due_at: due } : { done: false })); } });
@@ -137,7 +146,7 @@ export function Widgets({ clipboardClearSeconds, saved, onSave, entries, people,
   const openCard = (o: SmartCard['open']) => ('person' in o ? onOpenPerson(o.person) : 'entry' in o ? onOpenEntry(o.entry) : o.page === 'today' ? document.getElementById('reminders')?.scrollIntoView({ block: 'center' }) : onOpenPage(o.page));
 
   const body: Record<WidgetId, (wide: boolean) => ReactNode> = {
-    smart: () => <Smart cards={smartCards({ items: list.items, entries, people, health, now })} open={openCard} />,
+    smart: () => <Smart cards={smartCards({ items: list.items, entries, people, health, now, money: moneySettings })} open={openCard} />,
     next: (wide) => {
       const shown = reminders.slice(0, wide ? 3 : 1);
       if (!shown.length) return <Empty>{list.items ? 'No reminders coming up' : 'Loading…'}</Empty>;
@@ -170,6 +179,21 @@ export function Widgets({ clipboardClearSeconds, saved, onSave, entries, people,
         {wide && <span className="widget__facts"><span><strong>{health.weak.size}</strong> weak</span><span><strong>{health.reused.size}</strong> reused</span><span><strong>{health.old.size}</strong> old</span></span>}
       </button>
     )),
+    spending: (wide) => {
+      const { any, currency, spent, budget, categories } = spending;
+      if (!any) return <button className="widget__empty" onClick={() => onOpenPage('expenses')}>Add your first expense</button>;
+      const top = categories.filter((c) => c.spent > 0).slice(0, 3);
+      return (
+        <button className="widget__money" onClick={() => onOpenPage('expenses')}>
+          <span className="widget__text">
+            <strong className="widget__sum">{money(spent, currency, true)}</strong>
+            {budget > 0 && <Meter value={spent} max={budget} />}
+            <span className={budget && spent > budget ? 'danger' : ''}>{budget ? (spent > budget ? `${money(spent - budget, currency, true)} over budget` : `${money(budget - spent, currency, true)} left`) : 'spent this month'}</span>
+          </span>
+          {wide && top.length > 0 && <span className="widget__top">{top.map((c) => <span key={c.name} className="money__line"><span className="widget__line">{c.name}</span><strong>{money(c.spent, currency, true)}</strong></span>)}</span>}
+        </button>
+      );
+    },
     renewals: (wide) => {
       const next = keyDatesBetween(dates, today, addDays(today, 366)).slice(0, wide ? 3 : 1);
       if (!next.length) return <Empty>Nothing to renew</Empty>;

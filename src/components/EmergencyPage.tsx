@@ -3,6 +3,7 @@ import { emergencyCall, type EmergencyStatus } from '../lib/cloud';
 import type { EncryptedPayload } from '../lib/crypto';
 import { openEmergencyVault, type EmergencyLink } from '../lib/emergency';
 import { searchText } from '../lib/entries';
+import { isExpense } from '../lib/expenses';
 import { shareable } from '../lib/share';
 import type { Entry } from '../lib/types';
 import { Field } from './Field';
@@ -52,7 +53,7 @@ export function EmergencyPage({ link }: { link: EmergencyLink }) {
             <>
               <p className="notice">You can read this vault but not change it. Close this page when you are done.</p>
               <input aria-label="Search" placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
-              {entries.filter((e) => !q || searchText(e).includes(q)).map((e) => (
+              {entries.filter((e) => (q ? searchText(e).includes(q) : !isExpense(e))).map((e) => (
                 <details key={e.id} className="kv">
                   <summary>{e.title} <span className="muted small">{typeLabel(e)}</span></summary>
                   {shareable(e).map((f, i) => <Field key={i} label={f.label} value={f.value} secret={f.secret} clipboardClearSeconds={30} />)}

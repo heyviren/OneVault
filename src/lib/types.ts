@@ -143,6 +143,15 @@ export interface Widget {
   wide: boolean;
 }
 
+/** Everything the user set up for expenses. Budgets are per month, in hundredths of the main currency. */
+export interface MoneySettings {
+  currency?: string;
+  budget?: number;
+  budgets?: Record<string, number>;
+  /** Shop name (see merchantKey) -> the category the user always wants for it. */
+  rules?: Record<string, string>;
+}
+
 export interface VaultSettings {
   autoLockMinutes: number; // 0 = never
   clipboardClearSeconds: number; // 0 = never
@@ -152,6 +161,9 @@ export interface VaultSettings {
   widgets?: Widget[];
   /** Merged apart from the other settings, so moving a tile never brings back an old setting. */
   widgetsAt?: number;
+  money?: MoneySettings;
+  /** Merged apart from the other settings, like widgets. */
+  moneyAt?: number;
   /** Last change time, so the newest settings win when devices merge. */
   updatedAt?: number;
 }

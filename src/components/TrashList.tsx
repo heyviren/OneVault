@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import type { AssistantItem } from '../lib/assistant';
 import { deleteForever, TRASH_DAYS } from '../lib/entries';
+import { cents, isExpense, money } from '../lib/expenses';
 import type { Entry, VaultData } from '../lib/types';
 import type { SharedList } from '../lib/useAssistantItems';
 import { Spark } from './Icons';
 import { useToast } from './Toast';
-import { TYPE_META } from './typeMeta';
+import { typeIcon, typeLabel } from './typeMeta';
 
 interface Props {
   data: VaultData;
@@ -86,7 +87,7 @@ export function TrashList({ data, entries, shared, list, onChange, onOpen }: Pro
       </div>
       {list.error && <p className="error trash__bar" role="alert">{list.error}</p>}
       <ul className="items">
-        {entries.map((e) => row(e.id, e.title, `${TYPE_META[e.type].label} · ${left(e.deletedAt!)}`, TYPE_META[e.type].Icon, e.type, false))}
+        {entries.map((e) => row(e.id, e.title, `${(isExpense(e) ? `Expense of ${money(cents(e), e.fields.currency)}` : typeLabel(e))} · ${left(e.deletedAt!)}`, typeIcon(e), e.type, false))}
         {shared.map((i) => row(i.id, i.title, `${i.kind === 'note' ? 'Shared note' : 'Reminder'}${i.changed_by ? ` · by ${i.changed_by}` : ''} · ${left(Date.parse(i.deleted_at!))}`, Spark, 'login', true))}
       </ul>
       <p className="small muted trash__bar">Items deleted for good from the vault can still be in your automatic backups for up to 30 days. Those are encrypted too.</p>

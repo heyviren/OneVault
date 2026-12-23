@@ -96,7 +96,7 @@ export async function openShare(id: string): Promise<EncryptedPayload | null> {
   return res.json();
 }
 
-const ITEM_COLUMNS = 'id, kind, title, body, due_at, done, changed_by, updated_at, deleted_at, notify_minutes, assigned_link';
+const ITEM_COLUMNS = 'id, kind, title, body, due_at, done, changed_by, updated_at, deleted_at, notify_minutes, assigned_link, repeat, repeat_day';
 const assistantError = () => new Error('Could not reach the assistant list. Check your connection and try again.');
 
 export type Cloud = ReturnType<typeof openCloud>;
@@ -313,12 +313,12 @@ export function openCloud(rawEmail: string, { persist = true } = {}) {
     },
 
     async addAssistantItem(item: ItemDraft): Promise<void> {
-      const { kind, title, body, due_at, notify_minutes, assigned_link } = item;
-      const { error } = await supabase.from('assistant_items').insert({ kind, title, body, due_at, notify_minutes, assigned_link });
+      const { kind, title, body, due_at, notify_minutes, assigned_link, repeat, time_zone = null } = item;
+      const { error } = await supabase.from('assistant_items').insert({ kind, title, body, due_at, notify_minutes, assigned_link, repeat, time_zone });
       if (error) throw assistantError();
     },
 
-    async updateAssistantItem(id: string, change: Partial<Pick<AssistantItem, 'title' | 'body' | 'due_at' | 'done' | 'deleted_at' | 'notify_minutes' | 'assigned_link'>>): Promise<void> {
+    async updateAssistantItem(id: string, change: Partial<Pick<AssistantItem, 'title' | 'body' | 'due_at' | 'done' | 'deleted_at' | 'notify_minutes' | 'assigned_link' | 'repeat'>> & { time_zone?: string | null }): Promise<void> {
       const { error } = await supabase
         .from('assistant_items')
         .update({ ...change, changed_by: null, updated_at: new Date().toISOString() })

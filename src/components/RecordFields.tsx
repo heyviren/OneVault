@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { safeHref } from '../lib/health';
-import { isSecret, recordKind, wifiCode } from '../lib/records';
+import { dayKey } from '../lib/calendar';
+import { nextRenewal } from '../lib/dates';
+import { isSecret, recordKind, renewsItself, wifiCode } from '../lib/records';
 import { newSshKey } from '../lib/ssh';
 import type { RecordEntry } from '../lib/types';
 import { Field } from './Field';
@@ -12,7 +14,7 @@ export function RecordView({ entry, clipboardClearSeconds }: { entry: RecordEntr
   return (
     <>
       {recordKind(entry).fields.map((x) => (
-        <Field key={x.key} label={x.label} value={f[x.key] ?? ''} secret={isSecret(x)} mono={x.key === 'publicKey' || x.key === 'fingerprint'}
+        <Field key={x.key} label={x.label} value={x.key === 'renews' && renewsItself(entry) ? nextRenewal(f.renews, f.cycle, dayKey(new Date())) : f[x.key] ?? ''} secret={isSecret(x)} mono={x.key === 'publicKey' || x.key === 'fingerprint'}
           href={x.kind === 'url' ? safeHref(f[x.key] ?? '') : undefined} clipboardClearSeconds={clipboardClearSeconds}
           format={x.kind === 'date' ? (v) => new Date(`${v}T12:00:00`).toLocaleDateString(undefined, { dateStyle: 'medium' }) : undefined} />
       ))}

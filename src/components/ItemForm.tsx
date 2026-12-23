@@ -1,9 +1,17 @@
 import { useState, type FormEvent } from 'react';
 import type { AssistantLink, ItemDraft } from '../lib/assistant';
 import { dayKey, timeKey, toIso } from '../lib/calendar';
+import { REPEATS } from '../lib/dates';
 import { Plus } from './Icons';
 
-export const blankItem = (day = '', time = ''): ItemDraft => ({ kind: 'reminder', title: '', body: '', due_at: toIso(day, time), notify_minutes: 0, assigned_link: null });
+export const blankItem = (day = '', time = ''): ItemDraft => ({ kind: 'reminder', title: '', body: '', due_at: toIso(day, time), notify_minutes: 0, assigned_link: null, repeat: null });
+
+/** The next full hour, so a reminder added today is not already late. */
+export const nextHour = () => {
+  const d = new Date();
+  d.setHours(d.getHours() + 1, 0);
+  return timeKey(d);
+};
 
 const NOTIFY: [number, string][] = [[0, 'At the time'], [10, '10 minutes before'], [60, '1 hour before'], [1440, '1 day before']];
 
@@ -29,7 +37,8 @@ export function ItemForm({ initial, isNew = false, allowNote = false, links, onS
     e.preventDefault();
     if (!draft.title.trim()) return;
     setBusy(true);
-    const saved = await onSave({ ...draft, title: draft.title.trim(), due_at: reminder ? toIso(day, time) : null, assigned_link: reminder ? draft.assigned_link : null });
+    const repeat = reminder && day ? draft.repeat : null;
+    const saved = await onSave({ ...draft, repeat, time_zone: repeat && Intl.DateTimeFormat().resolvedOptions().timeZone, title: draft.title.trim(), due_at: reminder ? toIso(day, time) : null, assigned_link: reminder ? draft.assigned_link : null });
     if (saved && isNew) setDraft({ ...draft, title: '', body: '' });
     setBusy(false);
   };
@@ -52,6 +61,12 @@ export function ItemForm({ initial, isNew = false, allowNote = false, links, onS
             <label className="field"><span>Date</span><input type="date" value={day} onChange={(e) => setDay(e.target.value)} /></label>
             <label className="field"><span>Time</span><input type="time" value={time} disabled={!day} onChange={(e) => setTime(e.target.value)} /></label>
           </div>
+          <label className="field"><span>Repeat</span>
+            <select value={draft.repeat ?? ''} disabled={!day} onChange={(e) => setDraft({ ...draft, repeat: (e.target.value || null) as ItemDraft['repeat'] })}>
+              <option value="">Never</option>
+              {Object.entries(REPEATS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+            </select>
+          </label>
           <label className="field"><span>Notification</span>
             <select value={draft.notify_minutes ?? ''} disabled={!day} onChange={(e) => setDraft({ ...draft, notify_minutes: e.target.value === '' ? null : Number(e.target.value) })}>
               <option value="">None</option>

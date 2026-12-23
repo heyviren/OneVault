@@ -49,7 +49,7 @@ export function PersonCard({ person, entries, list, clipboardClearSeconds: c, on
   const today = dayKey(new Date());
   const f = person.fields;
   const [draft, setDraft] = useState<Omit<Moment, 'id'>>({ kind: 'call', day: today, text: '' });
-  const [reminding, setReminding] = useState<{ title: string; day: string } | null>(null);
+  const [reminding, setReminding] = useState<{ title: string; day: string; repeat: 'year' | null } | null>(null);
   const [card, setCard] = useState(false);
   const moments = [...(person.moments ?? [])].sort((a, b) => b.day.localeCompare(a.day));
   const due = catchUpDay(person);
@@ -115,7 +115,7 @@ export function PersonCard({ person, entries, list, clipboardClearSeconds: c, on
           <>
             <ItemForm
               isNew
-              initial={{ ...blankItem(reminding.day, '09:00'), title: reminding.title }}
+              initial={{ ...blankItem(reminding.day, '09:00'), title: reminding.title, repeat: reminding.repeat }}
               links={list.links}
               onCancel={() => setReminding(null)}
               onSave={async (d) => {
@@ -132,8 +132,8 @@ export function PersonCard({ person, entries, list, clipboardClearSeconds: c, on
           </>
         ) : (
           <div className="row-inline">
-            <button className="btn" onClick={() => setReminding({ title: `Catch up with ${person.title}`, day: due && due > today ? due : addDays(today, 1) })}>Notify me to catch up</button>
-            {birthday && <button className="btn" onClick={() => setReminding({ title: `${person.title}'s birthday`, day: Date.parse(toIso(birthday.day, '09:00')!) > Date.now() ? birthday.day : nextBirthday(f.birthday, addDays(today, 1))!.day })}>Notify me on the birthday</button>}
+            <button className="btn" onClick={() => setReminding({ title: `Catch up with ${person.title}`, day: due && due > today ? due : addDays(today, 1), repeat: null })}>Notify me to catch up</button>
+            {birthday && <button className="btn" onClick={() => setReminding({ title: `${person.title}'s birthday`, day: Date.parse(toIso(birthday.day, '09:00')!) > Date.now() ? birthday.day : nextBirthday(f.birthday, addDays(today, 1))!.day, repeat: 'year' })}>Notify me on the birthday</button>}
           </div>
         )}
       </section>

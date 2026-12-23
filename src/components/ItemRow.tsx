@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { isOverdue, type AssistantItem } from '../lib/assistant';
+import { REPEATS } from '../lib/dates';
 import { toggleNoteLine } from '../lib/entries';
 import type { SharedList } from '../lib/useAssistantItems';
 import { Trash } from './Icons';
@@ -21,6 +22,11 @@ export function ItemRow({ item, list, onMoveToVault }: { item: AssistantItem; li
     if (await set({ deleted_at: new Date().toISOString() })) toast.show('Moved to trash', { label: 'Undo', run: () => set({ deleted_at: null }) });
   };
 
+  const tick = async () => {
+    const before = item.due_at;
+    if ((await set({ done: !item.done })) && item.repeat) toast.show('Done. It will come back on its next date.', { label: 'Undo', run: () => set({ due_at: before }) });
+  };
+
   if (editing) {
     return (
       <div className="kv assistant-item">
@@ -28,8 +34,8 @@ export function ItemRow({ item, list, onMoveToVault }: { item: AssistantItem; li
           initial={item}
           links={links}
           onCancel={() => setEditing(false)}
-          onSave={async ({ title, body, due_at, notify_minutes, assigned_link }) => {
-            const saved = await set({ title, body, due_at, notify_minutes, assigned_link });
+          onSave={async ({ title, body, due_at, notify_minutes, assigned_link, repeat, time_zone }) => {
+            const saved = await set({ title, body, due_at, notify_minutes, assigned_link, repeat, time_zone });
             if (saved) setEditing(false);
             return saved;
           }}
@@ -40,6 +46,7 @@ export function ItemRow({ item, list, onMoveToVault }: { item: AssistantItem; li
 
   const assistant = links.find((l) => l.id === item.assigned_link)?.name;
   const facts = [
+    item.repeat && REPEATS[item.repeat],
     item.due_at && !item.done && item.notify_minutes !== null && !isOverdue(item) && lead(item.notify_minutes),
     assistant && `${assistant} reminds you`,
     item.changed_by && `Changed by ${item.changed_by}`,
@@ -49,7 +56,7 @@ export function ItemRow({ item, list, onMoveToVault }: { item: AssistantItem; li
       <div className="kv__row">
         {item.kind === 'reminder' ? (
           <label className={`check note__check assistant-item__title ${item.done ? 'done' : ''}`}>
-            <input type="checkbox" checked={item.done} onChange={() => set({ done: !item.done })} />
+            <input type="checkbox" checked={item.done} onChange={tick} />
             <span>{item.title}</span>
           </label>
         ) : <span className="assistant-item__title">{item.title}</span>}

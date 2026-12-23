@@ -24,7 +24,7 @@ export const RECORD_KINDS: Record<string, { label: string; example: string; subt
     { key: 'product', label: 'Product' }, { key: 'version', label: 'Version' }, { key: 'licenseKey', label: 'Licence key', kind: 'secret-long' }, { key: 'licensedTo', label: 'Licensed to' },
     { key: 'email', label: 'Registered email' }, { key: 'website', label: 'Download page', kind: 'url' }, { key: 'bought', label: 'Bought on', kind: 'date' }, { key: 'expires', label: 'Expires', kind: 'date', expires: true }] },
   subscription: { label: 'Subscription', example: 'Music streaming', subtitle: 'price', fields: [
-    { key: 'service', label: 'Service' }, { key: 'plan', label: 'Plan' }, { key: 'price', label: 'Price', placeholder: '₹199 a month' }, { key: 'account', label: 'Account' },
+    { key: 'service', label: 'Service' }, { key: 'plan', label: 'Plan' }, { key: 'price', label: 'Price', placeholder: '₹199 a month' }, { key: 'cycle', label: 'Repeats', kind: 'choice', options: ['Does not repeat', 'Every week', 'Every month', 'Every 3 months', 'Every 6 months', 'Every year'] }, { key: 'account', label: 'Account' },
     { key: 'website', label: 'Manage or cancel at', kind: 'url' }, { key: 'renews', label: 'Renews', kind: 'date', expires: true }] },
   membership: { label: 'Membership', example: 'Gym', subtitle: 'organisation', fields: [
     { key: 'organisation', label: 'Organisation' }, { key: 'member', label: 'Member name' }, { key: 'number', label: 'Member number' }, { key: 'level', label: 'Level' },
@@ -51,6 +51,8 @@ export const RECORD_KINDS: Record<string, { label: string; example: string; subt
 /** A kind added by a newer version of the app still shows its fields here. */
 export const recordKind = (e: RecordEntry) =>
   RECORD_KINDS[e.kind] ?? { label: 'Item', example: '', subtitle: '', fields: Object.keys(e.fields).map((key): RecordField => ({ key, label: key, kind: 'secret-long' })) };
+/** A subscription that repeats moves to its next renewal date by itself. */
+export const renewsItself = (e: RecordEntry) => e.kind === 'subscription' && !!e.fields.cycle && e.fields.cycle !== 'Does not repeat' && !!e.fields.renews;
 export const isSecret = (f: RecordField) => f.kind === 'secret' || f.kind === 'secret-long';
 
 const escape = (s: string) => s.replace(/([\\;,:"])/g, '\\$1');

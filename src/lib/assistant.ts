@@ -18,9 +18,13 @@ export interface AssistantItem {
   notify_minutes: number | null;
   /** The connected assistant that should bring this up. */
   assigned_link: string | null;
+  /** A repeating reminder is never done: ticking it moves it to its next date. */
+  repeat: 'day' | 'week' | 'month' | 'year' | null;
+  /** The day of the month the series started on. */
+  repeat_day?: number | null;
 }
 
-export type ItemDraft = Pick<AssistantItem, 'kind' | 'title' | 'body' | 'due_at' | 'notify_minutes' | 'assigned_link'>;
+export type ItemDraft = Pick<AssistantItem, 'kind' | 'title' | 'body' | 'due_at' | 'notify_minutes' | 'assigned_link' | 'repeat'> & { time_zone?: string | null };
 
 export interface AssistantLink {
   id: string;

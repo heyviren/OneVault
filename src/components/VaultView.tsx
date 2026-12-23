@@ -10,6 +10,8 @@ import { opensAt } from '../lib/emergency';
 import { RECORD_KINDS, recordKind } from '../lib/records';
 import { birthdaysOn, catchUpDay, isPerson, type PersonEntry } from '../lib/people';
 import { dayKey } from '../lib/calendar';
+import { nextRenewal } from '../lib/dates';
+import { TodayPanel } from './TodayPanel';
 import { missingTwoFactor } from '../lib/twofa';
 import type { SyncStatus } from '../App';
 import { analyzeHealth, hostOf } from '../lib/health';
@@ -34,7 +36,7 @@ import { TYPE_META, typeIcon, typeLabel } from './typeMeta';
 import { Archive, Calendar, Checklist, Clock, Dice, File as FileIcon, Folder, Gear, Grid, Key, Lock, Logo, Plus, Refresh, Search, Shield, Spark, Star, Tag, Trash, Users, Warn } from './Icons';
 
 type Filter = 'all' | 'favorites' | 'archive' | 'trash' | EntryType | HealthFilter | 'todo' | 'files' | 'subscriptions' | `tag:${string}` | `folder:${string}`;
-type Page = 'vault' | 'people' | 'calendar' | 'health' | 'assistant' | 'codes' | 'generator' | 'settings';
+type Page = 'vault' | 'people' | 'today' | 'calendar' | 'health' | 'assistant' | 'codes' | 'generator' | 'settings';
 type Sort = 'name' | 'updated' | 'created';
 
 const SORTS: Record<Sort, string> = { name: 'Name', updated: 'Recently changed', created: 'Recently added' };
@@ -55,7 +57,8 @@ const isSubscription = (e: Entry) => e.type === 'record' && e.kind === 'subscrip
 /** Price and renewal date, for the list of subscriptions. */
 function subscriptionLine(e: Entry): string {
   if (e.type !== 'record') return '';
-  const { price, renews } = e.fields;
+  const { price, cycle } = e.fields;
+  const renews = e.fields.renews && nextRenewal(e.fields.renews, cycle, dayKey(new Date()));
   const date = renews ? new Date(`${renews}T23:59:59`) : null;
   const when = date && `${date.getTime() < Date.now() ? 'renewal date was' : 'renews'} ${date.toLocaleDateString(undefined, { dateStyle: 'medium' })}`;
   return [price, when].filter(Boolean).join(' · ') || 'No price or renewal date';
@@ -94,7 +97,7 @@ const STATUS_LABEL: Record<SyncStatus, string> = { synced: 'Synced', saving: 'Sa
 
 export function VaultView({ cloud, data, session, email, status, onChange, onLock, onSignOut, onAddUser, onEnableDrops, onMoveToVault, onShareNotes, onChangePassword, onDeleteAccount }: Props) {
   // Notifications open the app at #calendar.
-  const [page, setPage] = useState<Page>(() => (location.hash === '#calendar' ? 'calendar' : 'vault'));
+  const [page, setPage] = useState<Page>(() => (location.hash === '#calendar' ? 'today' : 'vault'));
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -116,7 +119,7 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
     if (location.hash === '#calendar') history.replaceState(null, '', location.pathname);
     const onMessage = (e: MessageEvent) => {
       if (e.data !== 'open-calendar') return;
-      setPage('calendar');
+      setPage('today');
       setDraft(null);
       reload();
     };
@@ -323,6 +326,10 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
     go('people');
     setPersonId(id);
   };
+  const openEntry = (id: string) => {
+    go('vault', 'all');
+    setSelectedId(id);
+  };
   const startNew = (type: EntryType, kind?: string) => {
     setMenuOpen(false);
     if (kind === 'person') {
@@ -373,8 +380,8 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
   const chip = (f: Filter, label: string) => (
     <button key={f} className={`chip ${filter === f ? 'active' : ''}`} aria-pressed={filter === f} onClick={() => go('vault', f)}>{label}</button>
   );
-  const tab = (p: Page, label: string, Icon: typeof Key, badge = 0) => (
-    <button className={`tabbar__item ${page === p ? 'active' : ''}`} aria-current={page === p ? 'page' : undefined} onClick={() => go(p, p === 'vault' ? 'all' : undefined)}>
+  const tab = (p: Page, label: string, Icon: typeof Key, badge = 0, active = page === p) => (
+    <button className={`tabbar__item ${active || page === p ? 'active' : ''}`} aria-current={active || page === p ? 'page' : undefined} onClick={() => go(p, p === 'vault' ? 'all' : undefined)}>
       <Icon width={24} height={24} /><span>{label}</span>
       {badge > 0 && <span className="tabbar__badge">{badge}</span>}
     </button>
@@ -405,9 +412,12 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
           {tags.length > 0 && <div className="nav__heading">Tags</div>}
           {tags.map((t) => navItem(`tag:${t}`, t, Tag))}
           <div className="nav__heading">Tools</div>
+          <button className={`nav__item ${page === 'today' ? 'active' : ''}`} onClick={() => go('today')}>
+            <Checklist /> <span>Today</span>
+            {overdue > 0 && <span className="badge badge--warn">{overdue}</span>}
+          </button>
           <button className={`nav__item ${page === 'calendar' ? 'active' : ''}`} onClick={() => go('calendar')}>
             <Calendar /> <span>Calendar</span>
-            {overdue > 0 && <span className="badge badge--warn">{overdue}</span>}
           </button>
           <button className={`nav__item ${page === 'health' ? 'active' : ''}`} onClick={() => go('health')}>
             <Shield /> <span>Security check</span>
@@ -434,12 +444,13 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
 
       {page === 'generator' && <section className="page"><GeneratorPanel email={email} clipboardClearSeconds={data.settings.clipboardClearSeconds} /></section>}
       {page === 'codes' && <section className="page"><CodesPanel entries={data.entries} clipboardClearSeconds={data.settings.clipboardClearSeconds} onOpen={(id) => { go('vault', 'all'); setSelectedId(id); }} /></section>}
-      {page === 'calendar' && <section className="page"><CalendarPanel people={people} onOpenPerson={openPerson} list={assistant} email={email} onOpenSettings={() => go('settings')} /></section>}
+      {page === 'today' && <section className="page"><TodayPanel entries={data.entries} people={people} list={assistant} onOpenPerson={openPerson} onOpenEntry={openEntry} onGo={go} /></section>}
+      {page === 'calendar' && <section className="page"><CalendarPanel entries={data.entries} onOpenEntry={openEntry} onGo={go} people={people} onOpenPerson={openPerson} list={assistant} email={email} onOpenSettings={() => go('settings')} /></section>}
       {page === 'people' && (
         <section className="page">
           <PeoplePanel entries={data.entries} list={assistant} clipboardClearSeconds={data.settings.clipboardClearSeconds} openId={personId} startNew={newPerson} onOpen={setPersonId}
             onChange={(change) => { dataRef.current = { ...dataRef.current, entries: change(dataRef.current.entries) }; onChange(dataRef.current); }}
-            onSave={save} onDelete={remove} onOpenNote={(id) => { go('vault', 'all'); setSelectedId(id); }} />
+            onSave={save} onDelete={remove} onOpenNote={openEntry} />
         </section>
       )}
       {page === 'health' && (
@@ -647,7 +658,7 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
       <nav className="tabbar" aria-label="Main">
         {tab('vault', 'Vault', Grid)}
         {tab('people', 'People', Users, peopleDue)}
-        {tab('calendar', 'Calendar', Calendar, overdue)}
+        {tab('today', 'Calendar', Calendar, overdue, page === 'calendar')}
         {tab('assistant', 'Assistant', Spark)}
         {tab('health', 'Security', Shield, issues)}
         {tab('settings', 'Settings', Gear)}

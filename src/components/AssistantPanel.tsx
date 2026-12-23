@@ -74,7 +74,7 @@ export function AssistantPanel({ list, onEnableDrops, onMoveToVault, notesShared
     <div className="page__inner">
       <h1>Assistant</h1>
       <p className="notice">
-        Notes you ask Claude or ChatGPT to save go straight into your encrypted vault. This page holds reminders and shared notes, which assistants can read and change. They are not end-to-end encrypted, so don't put passwords or card numbers here.
+        Notes and expenses you ask Claude or ChatGPT to save go straight into your encrypted vault. They can add expenses but never read them. This page holds reminders and shared notes, which assistants can read and change. They are not end-to-end encrypted, so don't put passwords or card numbers here.
       </p>
 
       {list.error && <p className="error" role="alert">{list.error}</p>}

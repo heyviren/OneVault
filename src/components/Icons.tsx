@@ -25,6 +25,7 @@ export const Logo = (p: P) => {
 export const Key = (p: P) => <svg {...base(p)}><circle cx="7.5" cy="15.5" r="4.5" /><path d="m10.7 12.3 8.8-8.8M16 6l3 3M14 8l2 2" /></svg>;
 export const Card = (p: P) => <svg {...base(p)}><rect x="2" y="5" width="20" height="14" rx="2" /><path d="M2 10h20M6 15h4" /></svg>;
 export const Note = (p: P) => <svg {...base(p)}><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" /><path d="M14 3v6h6M8 13h8M8 17h5" /></svg>;
+export const Wallet = (p: P) => <svg {...base(p)}><path d="M18 7V5a2 2 0 0 0-2-2H5a2 2 0 0 0 0 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5M16.5 14h.01" /></svg>;
 export const House = (p: P) => <svg {...base(p)}><path d="M4 11v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8M2.5 12 12 3.5l9.5 8.5M10 21v-6h4v6" /></svg>;
 export const Grid = (p: P) => <svg {...base(p)}><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></svg>;
 export const Star = (p: P & { filled?: boolean }) => {

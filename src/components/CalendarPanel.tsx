@@ -8,10 +8,11 @@ import type { SharedList } from '../lib/useAssistantItems';
 import { Back, Plus } from './Icons';
 import { ItemForm, blankItem, nextHour } from './ItemForm';
 import { ItemRow } from './ItemRow';
-import { DaySwitch, KeyDateRow } from './TodayPanel';
+import { DaySwitch, type HomePage } from './DaySwitch';
+import { KeyDateRow } from './TodayPanel';
 import type { Entry } from '../lib/types';
 
-export function CalendarPanel({ list, entries, people, email, onOpenEntry, onGo, onOpenPerson, onOpenSettings, startDay }: { startDay?: string | null; list: SharedList; entries: Entry[]; onOpenEntry: (id: string) => void; onGo: (p: 'today' | 'calendar') => void; people: PersonEntry[]; onOpenPerson: (id: string) => void; email: string; onOpenSettings: () => void }) {
+export function CalendarPanel({ list, entries, people, email, onOpenEntry, onGo, onOpenPerson, onOpenSettings, startDay }: { startDay?: string | null; list: SharedList; entries: Entry[]; onOpenEntry: (id: string) => void; onGo: (p: HomePage) => void; people: PersonEntry[]; onOpenPerson: (id: string) => void; email: string; onOpenSettings: () => void }) {
   const today = dayKey(new Date());
   const { reload } = list;
   useEffect(() => { reload(); }, [reload]);

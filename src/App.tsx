@@ -5,6 +5,7 @@ import { ToastProvider } from './components/Toast';
 import { forgetUser } from './lib/accounts';
 import { disableBiometric } from './lib/biometric';
 import { entryFromDrop, type AssistantItem } from './lib/assistant';
+import { receiveDrops } from './lib/expenses';
 import { ConflictError, openCloud, type Cloud } from './lib/cloud';
 import { newDropKey, openNote, type DropKey } from './lib/dropbox';
 import { wrapVaultKey } from './lib/emergency';
@@ -146,7 +147,7 @@ export default function App() {
   );
 
   /**
-   * Move notes delivered by assistants into the vault. A delivery is only deleted from the server on a
+   * Move notes and expenses delivered by assistants into the vault. A delivery is only deleted from the server on a
    * later pass, once the vault that contains it has been saved there. Must run inside the queue.
    */
   const collectDrops = useCallback(async () => {
@@ -161,11 +162,11 @@ export default function App() {
     if (saved.length) await cloud.deleteDrops(saved);
 
     const keys = dataRef.current?.dropKeys ?? [];
-    const opened = await Promise.all(drops.filter((d) => !saved.includes(d.id)).map(async (d) => entryFromDrop(d.id, await openNote(keys, d.sealed))));
+    const opened = await Promise.all(drops.filter((d) => !saved.includes(d.id)).map(async (d) => ({ id: d.id, note: await openNote(keys, d.sealed) })));
     if (sessionRef.current !== s || !dataRef.current) return;
-    const now = dataRef.current; // may have been edited while the notes were being opened
-    const fresh = opened.filter((e) => !has(e.id, now));
-    if (fresh.length) update({ ...now, entries: [...now.entries, ...fresh] });
+    const now = dataRef.current; // may have been edited while the deliveries were being opened
+    const next = receiveDrops(now, opened);
+    if (next !== now) update(next);
   }, [update]);
 
   /**

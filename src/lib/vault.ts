@@ -29,8 +29,11 @@ export async function newSession(password: string): Promise<Session> {
   return { key: await deriveKey(password, kdf), kdf };
 }
 
+/** Expenses add up to thousands, so they are stored without their empty parts. normalize() puts those back. */
+const slim = (e: Entry) => (e.type === 'record' && e.kind === 'expense' ? Object.fromEntries(Object.entries(e).filter(([, v]) => v !== '' && v !== false && !(Array.isArray(v) && !v.length))) : e);
+
 export async function sealVault(session: Session, data: VaultData): Promise<VaultFile> {
-  return { format: 'onevault', version: 1, kdf: session.kdf, payload: await encryptJson(session.key, data) };
+  return { format: 'onevault', version: 1, kdf: session.kdf, payload: await encryptJson(session.key, { ...data, entries: data.entries.map(slim) }) };
 }
 
 /** Decrypt with an existing key; throws if the key doesn't match. */

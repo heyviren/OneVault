@@ -5,7 +5,8 @@ import { parseNoteLines } from './entries';
 import type { Health } from './health';
 import { plainText } from './markdown';
 import { addDays, birthdaysOn, catchUpDay, daysBetween, nextBirthday, type PersonEntry } from './people';
-import type { Entry, LoginEntry, NoteEntry, Widget } from './types';
+import { liveExpenses, money, monthOf, monthReport, possibleRepeats, mainCurrency } from './expenses';
+import type { Entry, LoginEntry, MoneySettings, NoteEntry, Widget } from './types';
 
 export const WIDGETS = {
   smart: { name: 'Smart stack', about: 'Shows what matters most right now. Swipe for the rest.' },
@@ -13,6 +14,7 @@ export const WIDGETS = {
   week: { name: 'Week', about: 'The next 7 days. Tap a day to open it.' },
   codes: { name: 'Codes', about: 'Live two-factor codes. Favorite logins come first.' },
   score: { name: 'Security score', about: 'How safe your passwords are.' },
+  spending: { name: 'Spending', about: 'This month so far, and what is left of your budget.' },
   renewals: { name: 'Renewals', about: 'What renews or expires next.' },
   people: { name: 'People', about: 'Birthdays and who to catch up with.' },
   todo: { name: 'To do', about: 'Tick off your newest checklist note.' },
@@ -94,13 +96,13 @@ export interface SmartCard {
   title: string;
   text: string;
   tone?: 'bad' | 'good';
-  open: { person: string } | { entry: string } | { page: 'today' | 'health' | 'people' };
+  open: { person: string } | { entry: string } | { page: 'today' | 'health' | 'people' | 'expenses' };
 }
 
 const inDays = (n: number) => (n === 0 ? 'Today' : n === 1 ? 'Tomorrow' : `In ${n} days`);
 
 /** What deserves attention now, most urgent first. */
-export function smartCards({ items, entries, people, health, now }: { items: AssistantItem[] | null; entries: Entry[]; people: PersonEntry[]; health: Health; now: number }): SmartCard[] {
+export function smartCards({ items, entries, people, health, now, money: moneySettings }: { money?: MoneySettings; items: AssistantItem[] | null; entries: Entry[]; people: PersonEntry[]; health: Health; now: number }): SmartCard[] {
   const today = dayKey(new Date(now));
   const reminders = openReminders(items);
   const late = reminders.filter((i) => isOverdue(i, now));
@@ -116,6 +118,18 @@ export function smartCards({ items, entries, people, health, now }: { items: Ass
   for (const p of birthdaysOn(people, today).slice(0, 2)) cards.push({ key: `b${p.id}`, label: 'Birthday today', title: p.title, text: 'Say happy birthday', tone: 'good', open: { person: p.id } });
   if (next) cards.push({ key: 'next', label: 'Up next', title: next.title, text: countdown(next.due_at!, now), open: { page: 'today' } });
   renewals.filter((r) => r.day <= addDays(today, 3)).slice(0, 2).forEach(renewal);
+  const expenses = liveExpenses(entries);
+  if (expenses.length) {
+    const currency = mainCurrency(moneySettings, expenses);
+    const month = monthReport(expenses, monthOf(today), currency, moneySettings, today);
+    const over = month.budget > 0 && month.spent > month.budget;
+    const worst = month.categories.filter((c) => c.budget > 0 && c.spent > c.budget).sort((a, b) => b.spent - b.budget - (a.spent - a.budget))[0];
+    if (over) cards.push({ key: 'budget', label: 'Over budget', title: `${money(month.spent - month.budget, currency)} over`, text: `Budget ${money(month.budget, currency)} this month`, tone: 'bad', open: { page: 'expenses' } });
+    else if (worst) cards.push({ key: 'budget', label: 'Over budget', title: `${worst.name}: ${money(worst.spent - worst.budget, currency)} over`, text: `Budget ${money(worst.budget, currency)} this month`, tone: 'bad', open: { page: 'expenses' } });
+    else if (month.budget > 0 && month.spent >= month.budget * 0.8) cards.push({ key: 'budget', label: 'Budget', title: `${money(month.budget - month.spent, currency)} left`, text: `For the next ${month.daysLeft} ${month.daysLeft === 1 ? 'day' : 'days'}`, open: { page: 'expenses' } });
+    const twins = possibleRepeats(expenses).length;
+    if (twins) cards.push({ key: 'twins', label: 'Expenses', title: `${twins} possible ${twins === 1 ? 'duplicate' : 'duplicates'}`, text: 'Tap to check', open: { page: 'expenses' } });
+  }
   if (unsafe) cards.push({ key: 'unsafe', label: 'Security', title: `${unsafe} ${unsafe === 1 ? 'password needs' : 'passwords need'} changing`, text: 'Weak or used twice', tone: 'bad', open: { page: 'health' } });
   if (due.length) cards.push({ key: 'due', label: 'Catch up', title: due[0].title, text: due.length > 1 ? `And ${due.length - 1} more` : 'It has been a while', open: due.length > 1 ? { page: 'people' } : { person: due[0].id } });
   renewals.filter((r) => r.day > addDays(today, 3)).slice(0, 1).forEach(renewal);

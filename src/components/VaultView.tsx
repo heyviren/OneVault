@@ -33,6 +33,10 @@ import { NotePage } from './NotePage';
 import { PeoplePanel } from './PeoplePanel';
 import { SettingsPanel } from './SettingsPanel';
 import { ExpensesPanel } from './ExpensesPanel';
+import { CreateMenu, type Creation } from './CreateMenu';
+import { SearchDialog } from './SearchDialog';
+import { SetupGuide } from './SetupGuide';
+import { addImage, MAX_IMAGES } from '../lib/images';
 import { useToast } from './Toast';
 import { TYPE_META, typeIcon, typeLabel } from './typeMeta';
 import { Archive, Calendar, Checklist, Clock, Dice, File as FileIcon, Folder, Gear, Grid, House, Key, Lock, Logo, Plus, Refresh, Search, Shield, Spark, Star, Tag, Trash, Users, Wallet, Warn } from './Icons';
@@ -112,6 +116,9 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
   const [folderName, setFolderName] = useState<string | null>(null);
   const [personId, setPersonId] = useState<string | null>(null);
   const [newPerson, setNewPerson] = useState(0);
+  /** What the page being opened should start with. */
+  const [opening, setOpening] = useState<{ id?: string; section?: string } | null>(null);
+  const [searching, setSearching] = useState<string | null>(null);
   const importInput = useRef<HTMLInputElement>(null);
   const [breached, setBreached] = useState<Set<string> | null>(null);
   const assistant = useAssistantItems(cloud);
@@ -131,15 +138,16 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
   const searchRef = useRef<HTMLInputElement>(null);
   const toast = useToast();
 
-  // Press "/" or Ctrl/Cmd+K to search.
+  // Ctrl/Cmd+K searches everything. "/" does too, except in the Vault, which has its own search box.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = e.target instanceof HTMLElement && e.target.matches('input, textarea, select');
-      if ((e.key === '/' && !typing && !e.ctrlKey && !e.metaKey) || (e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey))) {
-        if (!searchRef.current) return;
-        e.preventDefault();
-        searchRef.current.focus();
-      }
+      const everything = e.key.toLowerCase() === 'k' && (e.ctrlKey || e.metaKey);
+      if (!everything && !(e.key === '/' && !typing && !e.ctrlKey && !e.metaKey)) return;
+      if (document.querySelector('dialog[open]')) return;
+      e.preventDefault();
+      if (!everything && searchRef.current) searchRef.current.focus();
+      else setSearching((now) => now ?? '');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -361,6 +369,53 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
     setDraft({ entry, isNew: true });
   };
 
+  const create = (what: Creation) => {
+    if (what === 'reminder' || what === 'expense') {
+      go(what === 'reminder' ? 'today' : 'expenses');
+      return setOpening({});
+    }
+    if (what === 'person') return startNew('record', 'person');
+    go('vault', what === 'note' ? 'note' : 'all');
+    startNew(what);
+  };
+  const here = useRef(true);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+  /** Keep photos as a new note. Nothing is saved if the vault locks before they are uploaded. */
+  const savePhotos = async (files: File[]) => {
+    if (files.length > MAX_IMAGES) return toast.show(`Choose up to ${MAX_IMAGES} photos at a time`);
+    toast.show(files.length === 1 ? 'Encrypting your photo…' : 'Encrypting your photos…');
+    const images: Entry['images'] = [];
+    let problem = '';
+    for (const f of files) {
+      try {
+        images.push(await addImage(cloud, f));
+      } catch (err) {
+        problem = err instanceof Error ? err.message : 'That photo could not be saved.';
+      }
+    }
+    if (!here.current) return;
+    if (!images.length) return toast.show(problem);
+    const title = `${images.length === 1 ? 'Photo' : 'Photos'}, ${new Date().toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`;
+    const entry = { ...emptyEntry('note'), rich: true, title, images } as Entry;
+    dataRef.current = { ...dataRef.current, entries: [...dataRef.current.entries, entry] };
+    onChange(dataRef.current);
+    openEntry(entry.id);
+    toast.show(images.length < files.length ? `${files.length - images.length} could not be saved. ${problem}` : 'Saved as a note');
+  };
+  const openSettings = (section: string) => {
+    go('settings');
+    setOpening({ section });
+  };
+  const openFound = (e: Entry) => {
+    if (isPerson(e)) return openPerson(e.id);
+    if (!isExpense(e)) {
+      go('vault', e.archivedAt ? 'archive' : 'all');
+      return setSelectedId(e.id);
+    }
+    go('expenses');
+    setOpening({ id: e.id });
+  };
+
   const importNotes = async (files: File[]) => {
     const added: Entry[] = [];
     for (const f of files) if (f.size <= 500_000) added.push(parseMarkdownFile(f.name, await f.text()));
@@ -387,6 +442,7 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
     setPersonId(null);
     setNewPerson(0);
     setStartDay(null);
+    setOpening(null);
     tabbar.current?.classList.remove('tabbar--small');
   };
 
@@ -430,6 +486,7 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
       <aside className="sidebar">
         <div className="sidebar__brand"><Logo width={28} height={28} /> OneVault</div>
         <nav className="nav">
+          <button className="search find__open" onClick={() => setSearching('')}><Search /> <span>Search everything</span></button>
           <button className={`nav__item ${page === 'today' ? 'active' : ''}`} onClick={() => go('today')}>
             <House /> <span>Home</span>
             {overdue > 0 && <span className="badge badge--warn">{overdue}</span>}
@@ -477,12 +534,15 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
 
       {page === 'generator' && <section className="page"><GeneratorPanel email={email} clipboardClearSeconds={data.settings.clipboardClearSeconds} /></section>}
       {page === 'codes' && <section className="page"><CodesPanel entries={data.entries} clipboardClearSeconds={data.settings.clipboardClearSeconds} onOpen={(id) => { go('vault', 'all'); setSelectedId(id); }} /></section>}
-      {page === 'today' && <section className="page"><TodayPanel entries={data.entries} people={people} list={assistant} health={health} no2fa={no2fa} breached={breached} money={data.settings.money} widgets={data.settings.widgets} onSaveWidgets={saveWidgets} clipboardClearSeconds={data.settings.clipboardClearSeconds}
+      {page === 'today' && <section className="page"><TodayPanel opening={opening} onSearch={() => setSearching('')}
+        guide={<SetupGuide email={email} setup={data.settings.setup} hasLogin={data.entries.some((e) => e.type === 'login' && !e.deletedAt)} connected={assistant.items && assistant.links.length > 0} onOpenSettings={openSettings} onOpenAssistant={() => go('assistant')}
+          onHide={() => onChange({ ...dataRef.current, settings: { ...dataRef.current.settings, setup: { ...dataRef.current.settings.setup, hidden: true } } })} />}
+        entries={data.entries} people={people} list={assistant} health={health} no2fa={no2fa} breached={breached} money={data.settings.money} widgets={data.settings.widgets} onSaveWidgets={saveWidgets} clipboardClearSeconds={data.settings.clipboardClearSeconds}
         onTickLine={tickLine} onOpenPerson={openPerson} onOpenEntry={openEntry} onOpenDay={(day) => { go('calendar'); setStartDay(day); }} onOpenPage={go} onGo={go} /></section>}
       {page === 'calendar' && <section className="page"><CalendarPanel startDay={startDay} entries={data.entries} onOpenEntry={openEntry} onGo={go} people={people} onOpenPerson={openPerson} list={assistant} email={email} onOpenSettings={() => go('settings')} /></section>}
       {page === 'expenses' && (
         <section className="page">
-          <ExpensesPanel entries={data.entries} settings={data.settings.money} onSettings={saveMoney} onGo={go} onOpenAssistant={() => go('assistant')}
+          <ExpensesPanel opening={opening} entries={data.entries} settings={data.settings.money} onSettings={saveMoney} onGo={go} onOpenAssistant={() => go('assistant')}
             onChange={(change) => { dataRef.current = { ...dataRef.current, entries: change(dataRef.current.entries) }; onChange(dataRef.current); }} />
         </section>
       )}
@@ -505,7 +565,7 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
       )}
       {page === 'settings' && (
         <section className="page">
-          <SettingsPanel onShareNotes={onShareNotes} cloud={cloud} email={email} onLock={onLock} onSignOut={onSignOut} onAddUser={onAddUser} data={data} session={session} onChange={onChange} onChangePassword={onChangePassword} onDeleteAccount={onDeleteAccount} />
+          <SettingsPanel opening={opening} onShareNotes={onShareNotes} cloud={cloud} email={email} onLock={onLock} onSignOut={onSignOut} onAddUser={onAddUser} data={data} session={session} onChange={onChange} onChangePassword={onChangePassword} onDeleteAccount={onDeleteAccount} />
         </section>
       )}
 
@@ -598,7 +658,7 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
                     <button className="btn btn--primary" onClick={() => startNew('login')}><Plus /> Save a password</button>
                   </>
                 ) : (
-                  <p className="muted">{query ? 'No matching items.' : filter in HEALTH_TITLES ? 'Nothing to fix here. Nice work.' : filter === 'subscriptions' ? 'No subscriptions saved. Tap New, then Subscription, to add one.' : 'Nothing here yet.'}</p>
+                  <>{query && <button className="btn" onClick={() => setSearching(query)}><Search /> Search everything</button>}<p className="muted">{query ? 'No matching items.' : filter in HEALTH_TITLES ? 'Nothing to fix here. Nice work.' : filter === 'subscriptions' ? 'No subscriptions saved. Tap New, then Subscription, to add one.' : 'Nothing here yet.'}</p></>
                 )}
               </div>
             ) : inNotes && !shared.length && !picked ? (
@@ -695,6 +755,12 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
         </>
       )}
 
+      {!showDetail && <CreateMenu onCreate={create} onPhotos={savePhotos} />}
+      {searching !== null && (
+        <SearchDialog initial={searching} entries={data.entries} items={assistant.items} clipboardClearSeconds={data.settings.clipboardClearSeconds} subtitle={subtitle} onOpenEntry={openFound}
+          onOpenItem={(i) => { if (i.due_at) { go('calendar'); setStartDay(dayKey(new Date(i.due_at))); } else go('assistant'); }}
+          onOpenPlace={(p) => ('section' in p ? openSettings(p.section) : go(p.page))} onClose={() => setSearching(null)} />
+      )}
       <nav ref={tabbar} className="tabbar" aria-label="Main">
         {tab('today', 'Home', House, overdue, page === 'calendar' || page === 'expenses')}
         {tab('vault', 'Vault', Grid)}

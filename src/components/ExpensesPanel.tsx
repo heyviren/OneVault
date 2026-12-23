@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { dayKey } from '../lib/calendar';
 import { downloadText } from '../lib/download';
 import { CATEGORIES, EXPENSE_KINDS, type NewExpense } from '../lib/expenseData';
@@ -24,6 +24,8 @@ export function Meter({ value, max, plain }: { value: number; max: number; plain
 }
 
 interface Props {
+  /** Set to start a new expense, or to open the one with this id. */
+  opening: { id?: string } | null;
   entries: Entry[];
   settings: MoneySettings | undefined;
   onChange: (change: (entries: Entry[]) => Entry[]) => void;
@@ -32,7 +34,7 @@ interface Props {
   onOpenAssistant: () => void;
 }
 
-export function ExpensesPanel({ entries, settings, onChange, onSettings, onGo, onOpenAssistant }: Props) {
+export function ExpensesPanel({ opening, entries, settings, onChange, onSettings, onGo, onOpenAssistant }: Props) {
   const toast = useToast();
   const today = dayKey(new Date());
   const all = useMemo(() => liveExpenses(entries), [entries]);
@@ -89,6 +91,16 @@ export function ExpensesPanel({ entries, settings, onChange, onSettings, onGo, o
     const blank = makeExpense({ merchant: '', amount: 0, currency, day: month === monthOf(today) ? today : `${month}-01`, kind: 'expense' }, settings);
     setEditing({ ...blank, fields: { ...blank.fields, amount: '', category: '' } });
   };
+  useEffect(() => {
+    if (!opening) return;
+    const found = opening.id && all.find((e) => e.id === opening.id);
+    if (found) {
+      setMonth(monthOf(found.fields.day));
+      setCurrency(found.fields.currency);
+      setEditing(found);
+    } else if (!opening.id) add();
+    // Only when asked to, not whenever the expenses change.
+  }, [opening]);
   const save = (e: ExpenseEntry, { always, rest }: { always: boolean; rest?: { amount: number; category: string } }) => {
     const now = Date.now();
     const found = all.some((x) => x.id === e.id);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { isOverdue } from '../lib/assistant';
 import { dayKey } from '../lib/calendar';
 import { keyDates, keyDatesBetween, type KeyDate } from '../lib/dates';
@@ -6,7 +6,7 @@ import { addDays, birthdaysOn, catchUpDay, daysBetween, type PersonEntry } from 
 import type { Entry, MoneySettings } from '../lib/types';
 import type { SharedList } from '../lib/useAssistantItems';
 import { Avatar } from './Avatar';
-import { Plus } from './Icons';
+import { Plus, Search } from './Icons';
 import { blankItem, ItemForm, nextHour } from './ItemForm';
 import { DaySwitch, type HomePage } from './DaySwitch';
 import { ItemRow } from './ItemRow';
@@ -37,6 +37,10 @@ export function KeyDateRow({ date, today, onOpen }: { date: KeyDate; today: stri
 }
 
 interface Props extends WidgetActions {
+  /** Set to start a new reminder. */
+  opening: object | null;
+  onSearch: () => void;
+  guide: ReactNode;
   clipboardClearSeconds: number;
   widgets: Widget[] | undefined;
   onSaveWidgets: (w: Widget[]) => void;
@@ -50,13 +54,16 @@ interface Props extends WidgetActions {
   money: MoneySettings | undefined;
 }
 
-export function TodayPanel({ entries, people, list, onGo, clipboardClearSeconds, widgets, onSaveWidgets, health, no2fa, breached, money, ...actions }: Props) {
+export function TodayPanel({ opening, onSearch, guide, entries, people, list, onGo, clipboardClearSeconds, widgets, onSaveWidgets, health, no2fa, breached, money, ...actions }: Props) {
   const { onOpenPerson, onOpenEntry } = actions;
   const today = dayKey(new Date(useNow(20_000)));
   const week = addDays(today, 7);
   const { reload } = list;
   useEffect(() => { reload(); }, [reload]);
   const [adding, setAdding] = useState(false);
+  const reminders = useRef<HTMLElement>(null);
+  useEffect(() => { if (opening) setAdding(true); }, [opening]);
+  useEffect(() => { if (opening && adding) reminders.current?.scrollIntoView({ block: 'start' }); }, [opening, adding]);
 
   const dated = (list.items ?? []).filter((i) => i.due_at && !i.done && !i.deleted_at).sort((a, b) => Date.parse(a.due_at!) - Date.parse(b.due_at!));
   const dayOf = (i: (typeof dated)[number]) => dayKey(new Date(i.due_at!));
@@ -78,14 +85,20 @@ export function TodayPanel({ entries, people, list, onGo, clipboardClearSeconds,
   return (
     <div className="page__inner">
       <DaySwitch page="today" onGo={onGo} />
+      <button className="search find__open" onClick={onSearch}><Search /> Search everything</button>
       <header className="calendar__head">
         <h1>{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</h1>
       </header>
       {list.error && <p className="error" role="alert">{list.error}</p>}
 
+      {/* First thing to see in an empty vault, otherwise out of the way. */}
+      {entries.length === 0 && guide}
+
       <Widgets clipboardClearSeconds={clipboardClearSeconds} saved={widgets} onSave={onSaveWidgets} entries={entries} people={people} list={list} health={health} no2fa={no2fa} breached={breached} money={money} {...actions} />
 
-      <section id="reminders" className="panel stack" aria-label="Reminders today">
+      {entries.length > 0 && guide}
+
+      <section ref={reminders} id="reminders" className="panel stack" aria-label="Reminders today">
         <div className="health__row">
           <h2>Reminders</h2>
           {!adding && <button className="btn btn--primary" onClick={() => setAdding(true)}><Plus /> Add reminder</button>}

@@ -16,6 +16,8 @@ import { StrengthMeter } from './StrengthMeter';
 import { useToast } from './Toast';
 
 interface Props {
+  /** The part to scroll to. */
+  opening: { section?: string } | null;
   cloud: Cloud;
   email: string;
   onShareNotes: (on: boolean) => Promise<void>;
@@ -29,8 +31,14 @@ interface Props {
   onDeleteAccount: (password: string) => Promise<void>;
 }
 
-export function SettingsPanel({ onShareNotes, cloud, email, onLock, onSignOut, onAddUser, data, session, onChange, onChangePassword, onDeleteAccount }: Props) {
+export function SettingsPanel({ opening, onShareNotes, cloud, email, onLock, onSignOut, onAddUser, data, session, onChange, onChangePassword, onDeleteAccount }: Props) {
   const toast = useToast();
+  useEffect(() => {
+    const heading = opening?.section && document.getElementById(`set-${opening.section}`);
+    if (!heading) return;
+    heading.scrollIntoView({ block: 'start' });
+    heading.focus({ preventScroll: true });
+  }, [opening]);
   const setSetting = (k: keyof VaultData['settings'], v: number) => onChange({ ...data, settings: { ...data.settings, [k]: v, updatedAt: Date.now() } });
 
   const verify = (password: string) =>
@@ -220,7 +228,7 @@ export function SettingsPanel({ onShareNotes, cloud, email, onLock, onSignOut, o
       </section>
 
       <section className="panel stack">
-        <h2>Appearance</h2>
+        <h2 id="set-appearance" tabIndex={-1}>Appearance</h2>
         <div className="segments" role="group" aria-label="Appearance">
           {(Object.keys(THEMES) as Theme[]).map((t) => (
             <button key={t} className={theme === t ? 'active' : ''} aria-pressed={theme === t} onClick={() => { saveTheme(t); setTheme(t); }}>{THEMES[t].label}</button>
@@ -231,13 +239,13 @@ export function SettingsPanel({ onShareNotes, cloud, email, onLock, onSignOut, o
 
       {isAppleMobile() && !isInstalled() && (
         <section className="panel stack">
-          <h2>Install on your Home Screen</h2>
+          <h2 id="set-install" tabIndex={-1}>Install on your Home Screen</h2>
           <p className="muted">In Safari, tap Share, then <strong>Add to Home Screen</strong>. OneVault then opens full screen like any other app, and works without internet.</p>
         </section>
       )}
 
       <section className="panel stack">
-        <h2>Unlock with {bioName}</h2>
+        <h2 id="set-biometric" tabIndex={-1}>Unlock with {bioName}</h2>
         {bioOn ? (
           <>
             <p className="muted">On for this user on this device. Your master password still works.</p>
@@ -302,7 +310,7 @@ export function SettingsPanel({ onShareNotes, cloud, email, onLock, onSignOut, o
       </section>
 
       <form className="panel stack" onSubmit={changePassword}>
-        <h2>Change master password</h2>
+        <h2 id="set-password" tabIndex={-1}>Change master password</h2>
         <label className="field"><span>Current password</span>
           <input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
         </label>
@@ -320,7 +328,7 @@ export function SettingsPanel({ onShareNotes, cloud, email, onLock, onSignOut, o
       <BackupsPanel cloud={cloud} data={data} session={session} onChange={onChange} />
 
       <section className="panel stack">
-        <h2>Backup</h2>
+        <h2 id="set-backup" tabIndex={-1}>Backup</h2>
         <p className="muted">Your vault syncs automatically. Backups are an extra, offline copy, images included — still encrypted with your master password.</p>
         <div className="row-inline">
           <button className="btn" onClick={exportBackup}>Download encrypted backup</button>
@@ -345,7 +353,7 @@ export function SettingsPanel({ onShareNotes, cloud, email, onLock, onSignOut, o
       </section>
 
       <section className="panel stack">
-        <h2>Import from another app</h2>
+        <h2 id="set-import" tabIndex={-1}>Import from another app</h2>
         <p className="muted">
           Bring in logins from a CSV exported by Chrome, Edge, Firefox, Safari, Bitwarden, LastPass or 1Password. The file is read
           on this device only. It holds your passwords unencrypted, so delete it once the import is done.
@@ -388,9 +396,9 @@ export function SettingsPanel({ onShareNotes, cloud, email, onLock, onSignOut, o
       </section>
 
       <section className="panel stack">
-        <h2>Emergency Kit</h2>
+        <h2 id="set-kit" tabIndex={-1}>Emergency Kit</h2>
         <p className="muted">A page to print, with your account details and a space to write your master password by hand. Keep it somewhere safe: there is no other way back in.</p>
-        <div><button className="btn" onClick={() => window.print()}>Print Emergency Kit</button></div>
+        <div><button className="btn" onClick={() => { onChange({ ...data, settings: { ...data.settings, setup: { ...data.settings.setup, kit: true } } }); window.setTimeout(() => window.print()); }}>Print Emergency Kit</button></div>
       </section>
       <section className="kit" aria-hidden="true">
         <h1>OneVault Emergency Kit</h1>

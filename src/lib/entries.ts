@@ -74,6 +74,7 @@ export function searchText(e: Entry): string {
   if (e.type === 'card') parts.push(e.cardholder);
   if (e.type === 'identity') parts.push(e.fullName, e.email, e.phone, e.documentType);
   if (e.type === 'bank') parts.push(e.bankName, e.accountHolder);
+  if (e.type === 'record' && e.moments) parts.push(...e.moments.map((m) => m.text));
   if (e.type === 'record') parts.push(recordKind(e).label, ...recordKind(e).fields.filter((f) => !isSecret(f)).map((f) => e.fields[f.key] ?? ''));
   return parts.join(' ').toLowerCase();
 }

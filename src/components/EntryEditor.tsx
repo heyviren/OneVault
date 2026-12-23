@@ -6,6 +6,7 @@ import { parseTags } from '../lib/entries';
 import { otpauthLabel, readQr } from '../lib/qr';
 import { parseWifiCode, recordKind } from '../lib/records';
 import { parseTotp } from '../lib/totp';
+import { isPerson, parseVcf } from '../lib/people';
 import type { CustomField, Entry } from '../lib/types';
 import { DEFAULT_GENERATOR, generatePassword } from '../lib/password';
 import { Images } from './Images';
@@ -44,6 +45,10 @@ export function EntryEditor({ cloud, initial, isNew, knownTags, folders, onSave,
       if (!parseTotp(text) || !/^otpauth:/i.test(text)) return setError('That QR code is not a two-factor code.');
       const { issuer, account } = otpauthLabel(text);
       setEntry((e) => (e.type === 'login' ? { ...e, totp: text, title: e.title || issuer || account, username: e.username || account } : e));
+    } else if (isPerson(entry)) {
+      const found = parseVcf(text)[0];
+      if (!found) return setError('That QR code is not a contact card.');
+      setEntry((e) => (e.type === 'record' ? { ...e, title: e.title || found.title, fields: { ...e.fields, ...found.fields }, notes: e.notes || found.notes } : e));
     } else if (entry.type === 'record') {
       const wifi = parseWifiCode(text);
       if (!wifi) return setError('That QR code is not for Wi-Fi.');
@@ -186,9 +191,9 @@ export function EntryEditor({ cloud, initial, isNew, knownTags, folders, onSave,
 
         {entry.type === 'record' && (
           <>
-            {entry.kind === 'wifi' && scanButton}
+            {(entry.kind === 'wifi' || entry.kind === 'person') && scanButton}
             <RecordInputs entry={entry} show={show} onChange={(fields) => setEntry((e) => ({ ...e, fields }) as Entry)} />
-            <label className="check"><input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} /> Show secrets while editing</label>
+            {entry.kind !== 'person' && <label className="check"><input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} /> Show secrets while editing</label>}
           </>
         )}
 
@@ -254,7 +259,7 @@ export function EntryEditor({ cloud, initial, isNew, knownTags, folders, onSave,
         </div>
 
         <label className="field">
-          <span>Tags (separate with commas)</span>
+          <span>{isPerson(entry) ? 'Groups' : 'Tags'} (separate with commas)</span>
           <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder={knownTags.slice(0, 3).join(', ') || 'work, family'} autoComplete="off" />
         </label>
         {error && <p className="error" role="alert">{error}</p>}

@@ -1,6 +1,6 @@
 import { cardExpiryTime } from './cards';
 import { estimateStrength } from './password';
-import { recordKind } from './records';
+import { recordKind, renewsItself } from './records';
 import type { Entry, LoginEntry } from './types';
 
 export interface Health {
@@ -21,6 +21,8 @@ export function expiryTime(e: Entry): number | null {
   if (e.type === 'card') return cardExpiryTime(e.expiry);
   if (e.type === 'identity' && e.documentExpiry) return new Date(`${e.documentExpiry}T23:59:59`).getTime() || null;
   if (e.type === 'record') {
+    // Nothing to act on: it renews by itself, and Today and the calendar show when.
+    if (renewsItself(e)) return null;
     const date = recordKind(e).fields.filter((f) => f.expires).map((f) => e.fields[f.key]).find(Boolean);
     return date ? new Date(`${date}T23:59:59`).getTime() || null : null;
   }

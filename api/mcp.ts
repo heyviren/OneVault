@@ -57,6 +57,13 @@ const due = z
   .refine((v) => !Number.isNaN(Date.parse(v)), 'Not a real date');
 const id = z.string().uuid().describe('Item id from list_items');
 const notify = z.number().int().min(0).max(10_080).nullable().describe('Minutes before due_at to send a phone notification; 0 is at the due time, null sends none');
+const repeat = z.enum(['day', 'week', 'month', 'year']);
+const timeZone = z.string().max(64).regex(/^[A-Za-z0-9_+\-/]+$/).optional().describe("The user's time zone, e.g. Asia/Kolkata. Pass it with repeat, so the time stays right when clocks change");
+/** The fixed offset in a due time, written the way the database reads it (signs are the other way round). */
+function offsetZone(dueAt?: string | null): string | null {
+  const m = /([+-])(\d\d):(\d\d)$/.exec(dueAt ?? '');
+  return m && `<${m[1]}${m[2]}${m[3]}>${m[1] === '+' ? '-' : '+'}${m[2]}:${m[3]}`;
+}
 const noteId = z.string().min(1).max(100).describe('Note id from list_notes');
 
 function buildServer(token: string, assistant: string): McpServer {
@@ -251,18 +258,27 @@ function buildServer(token: string, assistant: string): McpServer {
     {
       title: 'Add a reminder',
       description: "Add a reminder to the user's calendar. Use the user's own time zone for the due time.",
-      inputSchema: { title, due_at: due.optional().describe('When it is due, ISO 8601 with a time zone'), body: body.default(''), notify_minutes: notify.default(0) },
+      inputSchema: { title, due_at: due.optional().describe('When it is due, ISO 8601 with a time zone'), body: body.default(''), notify_minutes: notify.default(0), repeat: repeat.optional().describe('How often it comes back. Needs due_at, the first time'), time_zone: timeZone },
       annotations: write,
     },
-    (a) => safely(async () => ({ id: await rpc(token, 'assistant_add', { p_kind: 'reminder', p_title: a.title, p_body: a.body, p_due_at: a.due_at ?? null, p_notify_minutes: a.notify_minutes }) })),
+    (a) =>
+      safely(async () => {
+        if (a.repeat && !a.due_at) throw new ToolError('A repeating reminder needs due_at, the first time it is due.');
+        return {
+          id: await rpc(token, 'assistant_add', {
+            p_kind: 'reminder', p_title: a.title, p_body: a.body, p_due_at: a.due_at ?? null, p_notify_minutes: a.notify_minutes,
+            p_repeat: a.repeat ?? null, p_time_zone: a.repeat ? (a.time_zone ?? offsetZone(a.due_at)) : null,
+          }),
+        };
+      }),
   );
 
   server.registerTool(
     'update_item',
     {
       title: 'Edit a note or reminder',
-      description: 'Change a shared item, or tick it off with done. Only the values you pass are changed; body replaces the whole text. Text you replace is kept in the trash for 30 days.',
-      inputSchema: { id, title: title.optional(), body: body.optional(), due_at: due.nullable().optional().describe('null removes the due time'), done: z.boolean().optional(), notify_minutes: notify.optional() },
+      description: 'Change a shared item, or tick it off with done. Ticking off a repeating reminder moves it to its next date. Only the values you pass are changed; body replaces the whole text. Text you replace is kept in the trash for 30 days.',
+      inputSchema: { id, title: title.optional(), body: body.optional(), due_at: due.nullable().optional().describe('null removes the due time'), done: z.boolean().optional(), notify_minutes: notify.optional(), repeat: repeat.nullable().optional().describe('null stops it repeating'), time_zone: timeZone },
       annotations: { ...write, destructiveHint: true, idempotentHint: true },
     },
     (a) =>
@@ -271,6 +287,7 @@ function buildServer(token: string, assistant: string): McpServer {
           await rpc(token, 'assistant_update', {
             p_id: a.id, p_title: a.title ?? null, p_body: a.body ?? null, p_due_at: a.due_at ?? null, p_clear_due: a.due_at === null, p_done: a.done ?? null,
             p_notify_minutes: a.notify_minutes ?? null, p_no_notify: a.notify_minutes === null,
+            p_repeat: a.repeat === null ? 'none' : (a.repeat ?? null), p_time_zone: a.time_zone ?? (a.repeat ? offsetZone(a.due_at) : null),
           }),
           'Updated.',
         ),

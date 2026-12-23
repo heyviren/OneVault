@@ -8,7 +8,7 @@ export type PersonEntry = RecordEntry & { kind: 'person' };
 export const isPerson = (e: Entry): e is PersonEntry => e.type === 'record' && e.kind === 'person';
 
 export const CADENCES = RECORD_KINDS.person.fields.find((f) => f.key === 'every')!.options!;
-const STEPS: Record<string, [days: number, months: number]> = {
+export const STEPS: Record<string, [days: number, months: number]> = {
   'Every week': [7, 0], 'Every 2 weeks': [14, 0], 'Every month': [0, 1], 'Every 3 months': [0, 3], 'Every 6 months': [0, 6], 'Every year': [0, 12],
 };
 export const MOMENT_KINDS: Record<Moment['kind'], string> = { call: 'Call', message: 'Message', met: 'Met', email: 'Email', note: 'Note' };
@@ -24,7 +24,7 @@ export function addDays(day: string, days: number): string {
 }
 
 /** Months later, on the last day of a shorter month: 31 January becomes 28 February. */
-function addMonths(day: string, months: number): string {
+export function addMonths(day: string, months: number): string {
   const d = atNoon(day);
   const date = d.getDate();
   d.setDate(1);

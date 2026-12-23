@@ -9,7 +9,7 @@ import { emptyEntry, type Entry, type VaultData } from '../types';
 import { emptyVault } from '../vault';
 
 const item = (due_at: string | null, x: Partial<AssistantItem> = {}): AssistantItem => ({
-  id: 'i', kind: 'reminder', title: 't', body: '', due_at, done: false, changed_by: null, updated_at: '', deleted_at: null, notify_minutes: 0, assigned_link: null, ...x,
+  id: 'i', kind: 'reminder', title: 't', body: '', due_at, done: false, changed_by: null, updated_at: '', deleted_at: null, notify_minutes: 0, assigned_link: null, repeat: null, ...x,
 });
 const entry = (id: string, title: string, updatedAt = 1): Entry => ({ ...emptyEntry('note'), id, title, updatedAt, createdAt: 1 }) as Entry;
 const vault = (...entries: Entry[]): VaultData => ({ ...emptyVault(), entries });

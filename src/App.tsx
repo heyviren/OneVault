@@ -9,6 +9,7 @@ import { receiveDrops } from './lib/expenses';
 import { ConflictError, openCloud, type Cloud } from './lib/cloud';
 import { newDropKey, openNote, type DropKey } from './lib/dropbox';
 import { wrapVaultKey } from './lib/emergency';
+import { accessFor, carryRecovery } from './lib/recovery';
 import { purgeTrash } from './lib/entries';
 import { forgetImages } from './lib/images';
 import { clearCache, clearPending, saveCache, savePending } from './lib/localVault';
@@ -379,6 +380,11 @@ export default function App() {
       // Get up to date with the old key first; the server copy can't be merged once the key changes.
       const cloud = cloudRef.current;
       if (!cloud || !(await pullAndMerge()) || !dataRef.current) return;
+      const { recovery } = dataRef.current.settings;
+      const oldKdf = sessionRef.current!.kdf;
+      const finishRecovery = recovery && !recovery.off
+        ? await carryRecovery(cloud, recovery, await accessFor(email, currentPassword, oldKdf), await accessFor(email, newPassword, newSession.kdf), oldKdf.salt, newSession.kdf.salt)
+        : null;
       await cloud.changeSecret(newPassword);
       for (let attempt = 0; ; attempt++) {
         const snapshot: VaultData = dataRef.current;
@@ -386,6 +392,7 @@ export default function App() {
           const file = await sealVault(newSession, snapshot);
           revRef.current = await cloud.pushVault(file, revRef.current);
           await saveCache(email, { file, revision: revRef.current });
+          await finishRecovery?.(); // before the screen updates, so Settings sees the finished state
           disableBiometric(email); // it holds the old password
           sessionRef.current = newSession;
           setSession(newSession);

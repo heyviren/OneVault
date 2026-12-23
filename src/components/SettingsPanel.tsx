@@ -12,6 +12,7 @@ import { Avatar } from './Avatar';
 import { BackupsPanel } from './BackupsPanel';
 import { EmergencyPanel } from './EmergencyPanel';
 import { NotificationsPanel } from './NotificationsPanel';
+import { RecoveryPanel } from './RecoveryPanel';
 import { StrengthMeter } from './StrengthMeter';
 import { useToast } from './Toast';
 
@@ -116,6 +117,24 @@ export function SettingsPanel({ opening, onShareNotes, cloud, email, onLock, onS
     }
     setExportPw('');
   };
+
+  // Saving happens after waiting for the server, and the vault may have changed by then.
+  const latest = useRef(data);
+  latest.current = data;
+  const patchSettings = (change: Partial<VaultData['settings']>) => onChange({ ...latest.current, settings: { ...latest.current.settings, ...change } });
+
+  // --- Emergency Kit, with the recovery code on it while that is being shown
+  const [kitCode, setKitCode] = useState('');
+  const print = (code = '') => {
+    setKitCode(code);
+    patchSettings({ setup: { ...latest.current.settings.setup, kit: true } });
+    window.setTimeout(() => window.print());
+  };
+  useEffect(() => {
+    const forget = () => setKitCode('');
+    window.addEventListener('afterprint', forget);
+    return () => window.removeEventListener('afterprint', forget);
+  }, []);
 
   // --- change master password
   const [current, setCurrent] = useState('');
@@ -309,6 +328,9 @@ export function SettingsPanel({ opening, onShareNotes, cloud, email, onLock, onS
         </label>
       </section>
 
+      <RecoveryPanel cloud={cloud} email={email} session={session} saved={data.settings.recovery} verify={verify} onPrint={print}
+        onSaved={(recovery) => patchSettings({ recovery })} />
+
       <form className="panel stack" onSubmit={changePassword}>
         <h2 id="set-password" tabIndex={-1}>Change master password</h2>
         <label className="field"><span>Current password</span>
@@ -397,8 +419,8 @@ export function SettingsPanel({ opening, onShareNotes, cloud, email, onLock, onS
 
       <section className="panel stack">
         <h2 id="set-kit" tabIndex={-1}>Emergency Kit</h2>
-        <p className="muted">A page to print, with your account details and a space to write your master password by hand. Keep it somewhere safe: there is no other way back in.</p>
-        <div><button className="btn" onClick={() => { onChange({ ...data, settings: { ...data.settings, setup: { ...data.settings.setup, kit: true } } }); window.setTimeout(() => window.print()); }}>Print Emergency Kit</button></div>
+        <p className="muted">A page to print, with your account details and a space to write your master password by hand. Keep it somewhere safe. To have a recovery code on it too, print it when you make the code.</p>
+        <div><button className="btn" onClick={() => print()}>Print Emergency Kit</button></div>
       </section>
       <section className="kit" aria-hidden="true">
         <h1>OneVault Emergency Kit</h1>
@@ -407,6 +429,7 @@ export function SettingsPanel({ opening, onShareNotes, cloud, email, onLock, onS
         <p>Email<br /><strong>{email}</strong></p>
         <p>Master password (write it by hand)</p>
         <div className="kit__line" />
+        {kitCode && <p>Recovery code, to set a new master password<br /><strong className="mono">{kitCode}</strong></p>}
         <p>Keep this page with your passport or in a safe. Anyone who has it can open the vault.</p>
       </section>
 

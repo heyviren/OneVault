@@ -21,6 +21,7 @@ export const PLACES = [
   { title: 'Change master password', words: 'security', page: 'settings', section: 'password' },
   { title: 'Backup', words: 'export download restore', page: 'settings', section: 'backup' },
   { title: 'Import passwords', words: 'csv chrome google bitwarden 1password apple', page: 'settings', section: 'import' },
+  { title: 'Recovery code', words: 'forgot forgotten lost master password reset', page: 'settings', section: 'recovery' },
   { title: 'Emergency Kit', words: 'print recovery', page: 'settings', section: 'kit' },
 ] as const;
 export type Place = (typeof PLACES)[number];

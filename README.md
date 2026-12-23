@@ -43,7 +43,7 @@ The master password never leaves the browser. Two independent values are derived
 | Vault key (AES-256) | random, stored with the vault | encrypting and decrypting the vault, client-side only |
 | Auth secret | SHA-256 of the email | the Supabase Auth password (bcrypt-hashed again server-side) |
 
-The server can't decrypt the vault, and there is **no password recovery**.
+The server can't decrypt the vault or reset a password. A **recovery code**, made in Settings and kept on paper, lets the user set a new master password: it opens a sealed copy of the sign-in secret and vault key, and the server only holds a hash of a token derived from it.
 
 ### Breach lookup
 

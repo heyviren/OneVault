@@ -152,6 +152,15 @@ export interface MoneySettings {
   rules?: Record<string, string>;
 }
 
+/** Lets a password change keep the recovery code working. The code itself is not stored anywhere. */
+export interface RecoveryKey {
+  id: string;
+  publicKey: JsonWebKey;
+  changedAt: number;
+  /** Turned off. Kept so another device doesn't bring the old one back. */
+  off?: boolean;
+}
+
 export interface VaultSettings {
   autoLockMinutes: number; // 0 = never
   clipboardClearSeconds: number; // 0 = never
@@ -163,6 +172,8 @@ export interface VaultSettings {
   widgetsAt?: number;
   /** What the setup guide can't see for itself. Once true, it stays true. */
   setup?: { hidden?: boolean; kit?: boolean };
+  /** The newest one wins, apart from the other settings. */
+  recovery?: RecoveryKey;
   money?: MoneySettings;
   /** Merged apart from the other settings, like widgets. */
   moneyAt?: number;

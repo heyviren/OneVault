@@ -52,6 +52,12 @@ export async function deriveKey(password: string, params: KdfParams): Promise<Cr
   );
 }
 
+/** The same key as deriveKey, as bytes, for wrapping it for someone else. */
+export async function deriveKeyBytes(password: string, params: KdfParams): Promise<Uint8Array<ArrayBuffer>> {
+  const base = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: params.hash, iterations: params.iterations, salt: fromBase64(params.salt) }, base, 256));
+}
+
 export async function encryptJson(key: CryptoKey, value: unknown): Promise<EncryptedPayload> {
   const iv = randomBytes(12);
   const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify(value)));

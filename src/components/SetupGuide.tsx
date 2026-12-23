@@ -10,6 +10,7 @@ interface Props {
   email: string;
   setup: VaultSettings['setup'];
   hasLogin: boolean;
+  recoverable: boolean;
   /** Null until it is known. */
   connected: boolean | null;
   onOpenSettings: (section: string) => void;
@@ -18,7 +19,7 @@ interface Props {
 }
 
 /** What is left to set up. Goes away by itself when everything is done. */
-export function SetupGuide({ email, setup, hasLogin, connected, onOpenSettings, onOpenAssistant, onHide }: Props) {
+export function SetupGuide({ email, setup, hasLogin, recoverable, connected, onOpenSettings, onOpenAssistant, onHide }: Props) {
   const [face, setFace] = useState<boolean | null>(null);
   useEffect(() => { biometricAvailable().then(setFace, () => setFace(false)); }, []);
   if (setup?.hidden || connected === null || face === null) return null;
@@ -28,7 +29,7 @@ export function SetupGuide({ email, setup, hasLogin, connected, onOpenSettings, 
     ...(isAppleMobile() ? [{ name: 'Add OneVault to your Home Screen', about: 'Opens full screen and allows notifications', done: isInstalled(), open: () => onOpenSettings('install') }] : []),
     ...(face ? [{ name: `Unlock with ${biometricName()}`, about: 'Faster than typing your master password', done: biometricEnabled(email), open: () => onOpenSettings('biometric') }] : []),
     { name: 'Bring your passwords', about: 'Import them from your browser or another app', done: hasLogin, open: () => onOpenSettings('import') },
-    { name: 'Print your Emergency Kit', about: 'Without your master password, there is no way back in', done: !!setup?.kit, open: () => onOpenSettings('kit') },
+    { name: 'Make a recovery code', about: 'The only way to set a new master password if you forget yours', done: recoverable, open: () => onOpenSettings('recovery') },
     ...(push === 'ok' ? [{ name: 'Turn on notifications', about: 'Reminders reach you when OneVault is closed', done: pushOn(email), open: () => onOpenSettings('notifications') }] : []),
     { name: 'Connect Claude or ChatGPT', about: 'Let it add notes, reminders and expenses', done: connected, open: onOpenAssistant },
   ];

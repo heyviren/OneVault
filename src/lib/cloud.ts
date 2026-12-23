@@ -85,6 +85,33 @@ export async function emergencyCall<T>(fn: 'emergency_status' | 'emergency_reque
   return res.json();
 }
 
+export interface RecoveryRow {
+  p_id: string;
+  p_token_hash: string;
+  p_locked_key: EncryptedPayload;
+  p_sealed: Sealed;
+  p_key_salt: string;
+}
+
+export interface RecoveryStatus {
+  id: string;
+  key_salt: string;
+  created_at: string;
+  opened_at: string | null;
+}
+
+/** Used by someone who can't sign in, so without an account. */
+export async function openRecovery(token: string): Promise<{ id: string; locked_key: EncryptedPayload; sealed: Sealed }> {
+  const res = await fetch(`${url}/rest/v1/rpc/recovery_open`, {
+    method: 'POST',
+    headers: { apikey: key ?? '', 'content-type': 'application/json' },
+    body: JSON.stringify({ p_token: token }),
+  }).catch(() => null);
+  if (res?.status === 404) throw new Error('This code does not work. It may have been replaced by a newer one or turned off.');
+  if (!res?.ok) throw new OfflineError();
+  return res.json();
+}
+
 /** Used by people who open a link, without an account. Null when it is used up, expired or stopped. */
 export async function openShare(id: string): Promise<EncryptedPayload | null> {
   const res = await fetch(`${url}/rest/v1/rpc/open_share`, {
@@ -136,6 +163,15 @@ export function openCloud(rawEmail: string, { persist = true } = {}) {
       if (isAuthRetryableFetchError(error)) throw new OfflineError();
       if (/confirm/i.test(error.message)) throw new Error('Please confirm your email address first — check your inbox.');
       if (/invalid/i.test(error.message)) throw new Error('Incorrect email or master password.');
+      throw new Error(error.message);
+    },
+
+    /** Sign in with the derived secret itself, from a recovery code. False if it is no longer the right one. */
+    async signInWithSecret(secret: string): Promise<boolean> {
+      const { error } = await supabase.auth.signInWithPassword({ email, password: secret });
+      if (!error) return true;
+      if (isAuthRetryableFetchError(error)) throw new OfflineError();
+      if (/invalid/i.test(error.message)) return false;
       throw new Error(error.message);
     },
 
@@ -218,6 +254,30 @@ export function openCloud(rawEmail: string, { persist = true } = {}) {
     async removeShares(ids: string[]): Promise<void> {
       const { error } = await supabase.from('shares').delete().in('id', ids);
       if (error) throw new Error('Could not stop sharing. Check your connection and try again.');
+    },
+
+    // --- recovery code (see lib/recovery.ts)
+
+    async recoveryStatus(): Promise<RecoveryStatus | null> {
+      const { data, error } = await supabase.from('recovery_codes').select('id, key_salt, created_at, opened_at');
+      if (error) throw new Error('Could not check your recovery code. Check your connection.');
+      return (data as RecoveryStatus[])[0] ?? null;
+    },
+
+    async setRecovery(row: RecoveryRow): Promise<void> {
+      const { error } = await supabase.rpc('set_recovery_code', row);
+      if (error) throw new Error('Could not save your recovery code, so it does not work yet. Check your connection and try again.');
+    },
+
+    /** Does nothing if this code was replaced or turned off meanwhile. */
+    async resealRecovery(id: string, sealed: Sealed, keySalt: string): Promise<void> {
+      const { error } = await supabase.rpc('reseal_recovery_code', { p_id: id, p_sealed: sealed, p_key_salt: keySalt });
+      if (error) throw new Error('Could not update your recovery code, so your password was not changed. Check your connection and try again.');
+    },
+
+    async removeRecovery(id: string): Promise<void> {
+      const { error } = await supabase.from('recovery_codes').delete().eq('id', id);
+      if (error) throw new Error('Could not turn it off. Check your connection and try again.');
     },
 
     // --- emergency access (see lib/emergency.ts)

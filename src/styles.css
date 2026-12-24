@@ -552,7 +552,7 @@ input:not([type='checkbox']):not([type='range']):focus, select:focus, textarea:f
 /* ---------- motion ----------
    Every entrance ends with no transform left behind (fill "backwards" only), so menus and sticky bars still work. */
 @keyframes orbit { to { transform: rotate(360deg); } }
-@keyframes rise { from { opacity: 0; transform: translateY(14px); } }
+@keyframes rise { from { opacity: 0; transform: perspective(900px) translateY(22px) rotateX(-12deg) scale(0.97); } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes pop { from { opacity: 0; transform: scale(0.94) translateY(-6px); } }
 @keyframes push { from { opacity: 0; transform: translateX(36px); } }
@@ -855,4 +855,24 @@ input:not([type='checkbox']):not([type='range']):focus, select:focus, textarea:f
   .chat__bar { bottom: 0; }
   .app .page--chat { --bar: calc(88px + env(safe-area-inset-bottom)); }
   .app .page--chat .page__inner:has(.chat__bar) { padding-bottom: 0; }
+}
+
+/* ---------- depth ---------- */
+.scene { display: block; user-select: none; pointer-events: none; }
+.scene--lock { width: clamp(96px, 20vh, 176px); aspect-ratio: 1; margin: -12px auto -14px; filter: drop-shadow(0 18px 22px rgba(120, 72, 8, 0.28)); animation: arrive 0.9s var(--ease) backwards; }
+.scene--orb { width: 168px; aspect-ratio: 1; margin: -18px 0 -6px; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 184, 84, 0.5), rgba(150, 130, 255, 0.24) 45%, transparent 72%); animation: arrive 0.9s var(--ease) backwards; }
+@keyframes arrive { from { opacity: 0; transform: perspective(700px) rotateY(-70deg) scale(0.7); } }
+@media (prefers-reduced-motion: no-preference) {
+  /* The vault swings open. */
+  .app { animation: open 0.75s var(--ease) backwards; }
+  @keyframes open { from { opacity: 0; transform: perspective(1600px) rotateY(-16deg) scale(0.93); } }
+  .auth__card { animation-name: card-in; }
+  @keyframes card-in { from { opacity: 0; transform: perspective(1100px) translateY(40px) rotateX(-22deg) scale(0.95); } }
+  .widget, .setup { transition: transform 0.45s var(--ease), box-shadow 0.45s, opacity 0.2s; }
+  [data-tilt] { transform: perspective(760px) rotateX(var(--tilt-x)) rotateY(var(--tilt-y)) translateZ(10px); transition-duration: 0.14s; }
+  .orb[data-tilt], .create__button[data-tilt] { transform: perspective(260px) rotateX(calc(var(--tilt-x) * 2.4)) rotateY(calc(var(--tilt-y) * 2.4)) scale(1.07); }
+  .orb[data-tilt]:active, .create__button[data-tilt]:active { transform: perspective(260px) rotateX(calc(var(--tilt-x) * 2.4)) rotateY(calc(var(--tilt-y) * 2.4)) scale(0.92); }
+  .widget[data-tilt] { box-shadow: var(--shine), 0 18px 44px rgba(60, 42, 10, 0.18); }
+  .widget::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity 0.3s; background: radial-gradient(240px circle at var(--shine-x, 50%) var(--shine-y, 50%), rgba(255, 226, 170, 0.34), transparent 70%); }
+  .widget[data-tilt]::after { opacity: 1; }
 }

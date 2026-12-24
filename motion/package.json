@@ -1,0 +1,21 @@
+{
+  "name": "onevault-motion",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lock": "remotion render lock/index.jsx Lock out/lock --sequence --image-format=png --gl=angle --concurrency=1",
+    "orb": "node -e \"fs.copyFileSync('node_modules/gsap/dist/gsap.min.js','orb/gsap.min.js')\" && hyperframes render orb --format png-sequence -f 20 -o out/orb"
+  },
+  "dependencies": {
+    "@react-three/fiber": "^9.8.2",
+    "@remotion/cli": "^4.0.551",
+    "@remotion/three": "^4.0.551",
+    "react": "19.2",
+    "react-dom": "19.2",
+    "remotion": "^4.0.551",
+    "three": "^0.188.0",
+    "gsap": "^3.15.1",
+    "hyperframes": "^0.10.68",
+    "sharp": "^0.35.6"
+  }
+}

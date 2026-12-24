@@ -11,6 +11,7 @@
     "build:extension": "tsc -b && vite build --config vite.extension.config.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@supabase/supabase-js": "^2.120.1",
     "jsqr": "^1.4.0",

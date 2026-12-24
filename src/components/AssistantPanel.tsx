@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { newLinkToken, type AssistantItem, type LinkPermission } from '../lib/assistant';
 import type { DropKey } from '../lib/dropbox';
 import { wrapNotesKey } from '../lib/noteKey';
@@ -25,9 +25,12 @@ interface Props {
   onOpenSettings: () => void;
   onOpenTrash: () => void;
   onMoveToVault: (item: AssistantItem) => Promise<void>;
+  tab: 'chat' | 'list';
+  onTab: (tab: 'chat' | 'list') => void;
+  chat: ReactNode;
 }
 
-export function AssistantPanel({ list, onEnableDrops, onMoveToVault, notesShared, onOpenSettings, onOpenTrash }: Props) {
+export function AssistantPanel({ list, onEnableDrops, onMoveToVault, notesShared, onOpenSettings, onOpenTrash, tab, onTab, chat }: Props) {
   const toast = useToast();
   const { cloud, items, links, reload } = list;
   useEffect(() => { reload(); }, [reload]);
@@ -70,9 +73,20 @@ export function AssistantPanel({ list, onEnableDrops, onMoveToVault, notesShared
   const active = (items ?? []).filter((i) => !i.deleted_at);
   const removed = (items ?? []).filter((i) => i.deleted_at).length;
 
+  const top = (
+    <>
+      <h1>Assistant</h1>
+      <div className="segments">
+        <button className={tab === 'chat' ? 'active' : ''} aria-pressed={tab === 'chat'} onClick={() => onTab('chat')}>Chat</button>
+        <button className={tab === 'list' ? 'active' : ''} aria-pressed={tab === 'list'} onClick={() => onTab('list')}>Reminders and links</button>
+      </div>
+    </>
+  );
+  if (tab === 'chat') return <div className="page__inner">{top}{chat}</div>;
+
   return (
     <div className="page__inner">
-      <h1>Assistant</h1>
+      {top}
       <p className="notice">
         Notes and expenses you ask Claude or ChatGPT to save go straight into your encrypted vault. They can add expenses but never read them. This page holds reminders and shared notes, which assistants can read and change. They are not end-to-end encrypted, so don't put passwords or card numbers here.
       </p>

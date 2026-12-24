@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { deleteForever, duplicateEntry, parseTags, prepareForSave, searchText, toggleNoteLine } from '../lib/entries';
-import { openChecks, parseMarkdownFile, preview } from '../lib/notes';
-import type { Entry, EntryType, NoteEntry, VaultData, MoneySettings, Widget } from '../lib/types';
+import { editNote, openChecks, parseMarkdownFile, preview } from '../lib/notes';
+import type { AiSettings, Entry, EntryType, NoteEntry, VaultData, MoneySettings, Widget } from '../lib/types';
 import { emptyEntry } from '../lib/types';
 import type { Session } from '../lib/vault';
 import type { DropKey } from '../lib/dropbox';
 import type { Cloud, EmergencyContact } from '../lib/cloud';
 import { opensAt } from '../lib/emergency';
 import { RECORD_KINDS, recordKind } from '../lib/records';
-import { isExpense } from '../lib/expenses';
+import { isExpense, makeExpense, vaultFull, withoutRepeats } from '../lib/expenses';
 import { birthdaysOn, catchUpDay, isPerson, type PersonEntry } from '../lib/people';
 import { dayKey } from '../lib/calendar';
 import { nextRenewal } from '../lib/dates';
@@ -33,6 +33,8 @@ import { NotePage } from './NotePage';
 import { PeoplePanel } from './PeoplePanel';
 import { SettingsPanel } from './SettingsPanel';
 import { ExpensesPanel } from './ExpensesPanel';
+import { ChatPanel, type ChatStore } from './ChatPanel';
+import type { Change } from '../lib/aiTools';
 import { CreateMenu, type Creation } from './CreateMenu';
 import { SearchDialog } from './SearchDialog';
 import { SetupGuide } from './SetupGuide';
@@ -402,6 +404,43 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
     openEntry(entry.id);
     toast.show(images.length < files.length ? `${files.length - images.length} could not be saved. ${problem}` : 'Saved as a note');
   };
+  // --- chat with Claude. It lasts until the vault locks.
+  const [assistantTab, setAssistantTab] = useState<'chat' | 'list'>(data.settings.ai?.key ? 'chat' : 'list');
+  const chatStore = useRef<ChatStore>({ chat: null, stamp: 0 });
+  useEffect(() => () => chatStore.current.chat?.stop(), []);
+  /** Carry out a change the user approved in the chat, on the vault as it is now. */
+  const applyChange = async (c: Change) => {
+    const now = dataRef.current;
+    if (c.kind === 'reminder' || c.kind === 'update') {
+      await (c.kind === 'reminder' ? cloud.addAssistantItem(c.draft) : cloud.updateAssistantItem(c.id, c.change));
+      return assistant.reload();
+    }
+    let entries: Entry[];
+    if (c.kind === 'edit') {
+      const note = now.entries.find((e) => e.id === c.id);
+      if (note?.type !== 'note' || note.deletedAt || note.concealed || note.notes !== c.base) throw new Error('The note has changed since it was read, so nothing was saved.');
+      const next = editNote(note, { title: c.title, notes: c.text }, note, true);
+      entries = now.entries.map((e) => (e === note ? next : e));
+    } else {
+      const added = c.kind === 'note' ? [{ ...emptyEntry('note'), title: c.title, notes: c.text } as Entry] : withoutRepeats([makeExpense(c.expense, now.settings.money)], now.entries.filter(isExpense));
+      if (vaultFull(now.entries, added)) throw new Error('Your vault is full, so nothing was added.');
+      entries = [...now.entries, ...added];
+    }
+    dataRef.current = { ...now, entries };
+    onChange(dataRef.current);
+  };
+  const chatNow = useRef({ items: assistant.items, apply: applyChange });
+  chatNow.current = { items: assistant.items, apply: applyChange };
+  const [chatHost] = useState(() => ({ context: () => ({ data: dataRef.current, items: chatNow.current.items }), apply: (c: Change) => chatNow.current.apply(c) }));
+  const openAssistant = (tab: 'chat' | 'list') => {
+    go('assistant');
+    setAssistantTab(tab);
+  };
+  const saveAi = (ai: AiSettings) => {
+    dataRef.current = { ...dataRef.current, settings: { ...dataRef.current.settings, ai } };
+    onChange(dataRef.current);
+  };
+
   const openSettings = (section: string) => {
     go('settings');
     setOpening({ section });
@@ -535,7 +574,7 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
       {page === 'generator' && <section className="page"><GeneratorPanel email={email} clipboardClearSeconds={data.settings.clipboardClearSeconds} /></section>}
       {page === 'codes' && <section className="page"><CodesPanel entries={data.entries} clipboardClearSeconds={data.settings.clipboardClearSeconds} onOpen={(id) => { go('vault', 'all'); setSelectedId(id); }} /></section>}
       {page === 'today' && <section className="page"><TodayPanel opening={opening} onSearch={() => setSearching('')}
-        guide={<SetupGuide email={email} setup={data.settings.setup} hasLogin={data.entries.some((e) => e.type === 'login' && !e.deletedAt)} recoverable={!!data.settings.recovery && !data.settings.recovery.off} connected={assistant.items && assistant.links.length > 0} onOpenSettings={openSettings} onOpenAssistant={() => go('assistant')}
+        guide={<SetupGuide email={email} setup={data.settings.setup} hasLogin={data.entries.some((e) => e.type === 'login' && !e.deletedAt)} recoverable={!!data.settings.recovery && !data.settings.recovery.off} connected={assistant.items && assistant.links.length > 0} onOpenSettings={openSettings} onOpenAssistant={() => openAssistant('list')}
           onHide={() => onChange({ ...dataRef.current, settings: { ...dataRef.current.settings, setup: { ...dataRef.current.settings.setup, hidden: true } } })} />}
         entries={data.entries} people={people} list={assistant} health={health} no2fa={no2fa} breached={breached} money={data.settings.money} widgets={data.settings.widgets} onSaveWidgets={saveWidgets} clipboardClearSeconds={data.settings.clipboardClearSeconds}
         onTickLine={tickLine} onOpenPerson={openPerson} onOpenEntry={openEntry} onOpenDay={(day) => { go('calendar'); setStartDay(day); }} onOpenPage={go} onGo={go} /></section>}
@@ -559,8 +598,8 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
         </section>
       )}
       {page === 'assistant' && (
-        <section className="page">
-          <AssistantPanel list={assistant} onOpenTrash={() => go('vault', 'trash')} onEnableDrops={onEnableDrops} onMoveToVault={onMoveToVault} notesShared={!!data.settings.shareNotes} onOpenSettings={() => go('settings')} />
+        <section className={`page ${assistantTab === 'chat' ? 'page--chat' : ''}`}>
+          <AssistantPanel tab={assistantTab} onTab={setAssistantTab} chat={<ChatPanel settings={data.settings.ai} store={chatStore} host={chatHost} onSave={saveAi} />} list={assistant} onOpenTrash={() => go('vault', 'trash')} onEnableDrops={onEnableDrops} onMoveToVault={onMoveToVault} notesShared={!!data.settings.shareNotes} onOpenSettings={() => go('settings')} />
         </section>
       )}
       {page === 'settings' && (
@@ -755,11 +794,11 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
         </>
       )}
 
-      {!showDetail && <CreateMenu onCreate={create} onPhotos={savePhotos} />}
+      {!showDetail && !(page === 'assistant' && assistantTab === 'chat') && <CreateMenu onCreate={create} onPhotos={savePhotos} />}
       {searching !== null && (
         <SearchDialog initial={searching} entries={data.entries} items={assistant.items} clipboardClearSeconds={data.settings.clipboardClearSeconds} subtitle={subtitle} onOpenEntry={openFound}
-          onOpenItem={(i) => { if (i.due_at) { go('calendar'); setStartDay(dayKey(new Date(i.due_at))); } else go('assistant'); }}
-          onOpenPlace={(p) => ('section' in p ? openSettings(p.section) : go(p.page))} onClose={() => setSearching(null)} />
+          onOpenItem={(i) => { if (i.due_at) { go('calendar'); setStartDay(dayKey(new Date(i.due_at))); } else openAssistant('list'); }}
+          onOpenPlace={(p) => (p.page === 'assistant' ? openAssistant('section' in p ? 'chat' : 'list') : 'section' in p ? openSettings(p.section) : go(p.page))} onClose={() => setSearching(null)} />
       )}
       <nav ref={tabbar} className="tabbar" aria-label="Main">
         {tab('today', 'Home', House, overdue, page === 'calendar' || page === 'expenses')}

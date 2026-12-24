@@ -12,6 +12,7 @@ export const PLACES = [
   { title: 'People', words: 'contacts birthdays', page: 'people' },
   { title: 'Security check', words: 'weak reused breach passwords', page: 'health' },
   { title: 'Assistant', words: 'claude chatgpt duet connect ai', page: 'assistant' },
+  { title: 'Chat with Claude', words: 'ask ai question api key', page: 'assistant', section: 'chat' },
   { title: 'Codes', words: 'two factor 2fa otp authenticator', page: 'codes' },
   { title: 'Password generator', words: 'new strong random', page: 'generator' },
   { title: 'Settings', words: 'options auto-lock clipboard', page: 'settings' },

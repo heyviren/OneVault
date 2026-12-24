@@ -26,7 +26,8 @@ export function mergeVaults(local: VaultData, remote: VaultData): VaultData {
   const { money, moneyAt } = (remote.settings.moneyAt ?? 0) > (local.settings.moneyAt ?? 0) ? remote.settings : local.settings;
   const setup = { ...remote.settings.setup, ...local.settings.setup };
   const recovery = [local.settings.recovery, remote.settings.recovery].reduce((a, b) => ((b?.changedAt ?? 0) > (a?.changedAt ?? 0) ? b : a));
-  const settings = { ...newest, ...(recovery && { recovery }), ...(Object.keys(setup).length > 0 && { setup }), ...(widgetsAt && { widgets, widgetsAt }), ...(moneyAt && { money, moneyAt }) };
+  const ai = [local.settings.ai, remote.settings.ai].reduce((a, b) => ((b?.changedAt ?? 0) > (a?.changedAt ?? 0) ? b : a));
+  const settings = { ...newest, ...(ai && { ai }), ...(recovery && { recovery }), ...(Object.keys(setup).length > 0 && { setup }), ...(widgetsAt && { widgets, widgetsAt }), ...(moneyAt && { money, moneyAt }) };
   const dropKeys = mergeDropKeys(local.dropKeys, remote.dropKeys);
   const emergency = [...new Map([...(remote.emergency ?? []), ...(local.emergency ?? [])].map((k) => [k.id, k])).values()];
   return { entries, settings, deleted, ...(dropKeys.length > 0 && { dropKeys }), ...(emergency.length > 0 && { emergency }) };

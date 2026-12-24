@@ -161,6 +161,23 @@ export interface RecoveryKey {
   off?: boolean;
 }
 
+/** What the user lets the chat read. Reminders are always included: they are not end-to-end encrypted anyway. */
+export interface AiAccess {
+  spending?: boolean;
+  notes?: boolean;
+  people?: boolean;
+  names?: boolean;
+}
+
+/** The chat with Claude, using the user's own API key. */
+export interface AiSettings {
+  /** Empty when turned off. Kept so another device doesn't bring the old key back. */
+  key: string;
+  model: string;
+  can: AiAccess;
+  changedAt: number;
+}
+
 export interface VaultSettings {
   autoLockMinutes: number; // 0 = never
   clipboardClearSeconds: number; // 0 = never
@@ -174,6 +191,8 @@ export interface VaultSettings {
   setup?: { hidden?: boolean; kit?: boolean };
   /** The newest one wins, apart from the other settings. */
   recovery?: RecoveryKey;
+  /** Also merged by itself: the newest one wins. */
+  ai?: AiSettings;
   money?: MoneySettings;
   /** Merged apart from the other settings, like widgets. */
   moneyAt?: number;

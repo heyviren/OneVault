@@ -794,7 +794,7 @@ export function VaultView({ cloud, data, session, email, status, onChange, onLoc
         </>
       )}
 
-      {!showDetail && !(page === 'assistant' && assistantTab === 'chat') && <CreateMenu onCreate={create} onPhotos={savePhotos} />}
+      {!showDetail && !(page === 'assistant' && assistantTab === 'chat') && <CreateMenu onChat={() => openAssistant('chat')} onCreate={create} onPhotos={savePhotos} />}
       {searching !== null && (
         <SearchDialog initial={searching} entries={data.entries} items={assistant.items} clipboardClearSeconds={data.settings.clipboardClearSeconds} subtitle={subtitle} onOpenEntry={openFound}
           onOpenItem={(i) => { if (i.due_at) { go('calendar'); setStartDay(dayKey(new Date(i.due_at))); } else openAssistant('list'); }}

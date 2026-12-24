@@ -771,6 +771,18 @@ input:not([type='checkbox']):not([type='range']):focus, select:focus, textarea:f
 .find__row .money__amount { margin-left: auto; }
 
 .create { position: fixed; z-index: 15; right: 26px; bottom: 26px; }
+/* The chat button: a ring of colour turning around a dark centre. Only transforms and opacity move, which is easy on the battery. */
+.orb { position: relative; display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 14px; padding: 0; border: none; border-radius: 50%; background: none; cursor: pointer; transition: transform 0.35s var(--spring); }
+.orb::before { content: ''; position: absolute; inset: -12px; border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 172, 62, 0.75), rgba(132, 140, 255, 0.35) 65%, transparent); animation: orb-breathe 2.8s ease-in-out infinite alternate; }
+.orb__ring { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(#f0a93f, #ff7d66, #b77bff, #6f9bff, #ffe0a0, #f0a93f); animation: orb-turn 4s linear infinite; }
+.orb__face { position: relative; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: #1b1812; color: #ffd58a; }
+.orb__face svg { animation: orb-spark 2.8s ease-in-out infinite alternate; }
+.orb:hover { transform: scale(1.07); }
+.orb:active { transform: scale(0.92); }
+@keyframes orb-turn { to { transform: rotate(360deg); } }
+@keyframes orb-breathe { from { opacity: 0.35; transform: scale(0.86); } to { opacity: 0.9; transform: scale(1.06); } }
+@keyframes orb-spark { from { transform: scale(0.9) rotate(-8deg); } to { transform: scale(1.08) rotate(8deg); } }
+@media (prefers-reduced-motion: reduce) { .orb::before, .orb__ring, .orb__face svg { animation: none; } }
 .create--open { z-index: 21; }
 .create__button { position: relative; z-index: 11; display: grid; place-items: center; width: 56px; height: 56px; border: none; border-radius: 50%; background: var(--text); color: var(--bg); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28); cursor: pointer; transition: transform 0.35s var(--spring); }
 .create__button:active { transform: scale(0.92); }
@@ -790,7 +802,7 @@ input:not([type='checkbox']):not([type='range']):focus, select:focus, textarea:f
   .find__results { padding-bottom: max(20px, env(safe-area-inset-bottom)); }
   .app:has(.page :is(input, textarea, select):focus) .create { visibility: hidden; }
   .create { right: 18px; bottom: calc(88px + env(safe-area-inset-bottom)); }
-  .app .page, .app .items { --bar: calc(156px + env(safe-area-inset-bottom)); }
+  .app .page, .app .items { --bar: calc(226px + env(safe-area-inset-bottom)); }
   .app .items { padding-bottom: var(--bar); }
 }
 @media (min-width: 821px) { .page .find__open { display: none; } }

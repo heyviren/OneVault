@@ -6,6 +6,7 @@ import { resetPassword, openRecoveryCode as openCode, type Recovery } from '../l
 import { unlockVault, type Unlocked } from '../lib/unlock';
 import { Avatar } from './Avatar';
 import { Orbits } from './Orbits';
+import { Scene } from './Scene';
 import { StrengthMeter } from './StrengthMeter';
 import { Eye, EyeOff, Face, Lock, Logo, Plus } from './Icons';
 
@@ -128,6 +129,7 @@ export function AuthScreen({ message, adding, onUnlocked, onForget }: Props) {
   return (
     <main className={`auth ${busy ? 'auth--busy' : ''}`}>
       <Orbits />
+      <Scene name="lock" />
       <div className="auth__card" key={mode}>
         <div className="auth__brand">
           <Logo width={40} height={40} />

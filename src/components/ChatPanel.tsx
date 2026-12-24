@@ -6,8 +6,9 @@ import { EXPENSE_KINDS } from '../lib/expenseData';
 import { money } from '../lib/expenses';
 import type { AiAccess, AiSettings } from '../lib/types';
 import { AnswerText } from './AnswerText';
-import { Back, Lock, Spark } from './Icons';
+import { Back, Lock } from './Icons';
 import { showDay } from './PersonCard';
+import { Scene } from './Scene';
 
 const MODELS = [
   { id: 'claude-opus-5-6', name: 'Opus 5.6', about: 'Best answers' },
@@ -97,7 +98,7 @@ function Conversation({ settings, store, host, onEdit }: { settings: AiSettings;
       </div>
       {turns.length === 0 && (
         <div className="chat__ideas">
-          <Spark width={30} height={30} />
+          <Scene name="orb" />
           <h2>What can I help with?</h2>
           {IDEAS.filter(([k]) => !k || settings.can[k]).map(([, idea]) => <button key={idea} className="btn" onClick={() => send(idea)}>{idea}</button>)}
         </div>

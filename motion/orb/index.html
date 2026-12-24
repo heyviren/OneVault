@@ -1,0 +1,32 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=480, height=480">
+<script src="gsap.min.js"></script>
+<style>
+html,body{margin:0;background:transparent;overflow:hidden}
+#orb{position:relative;width:480px;height:480px;overflow:hidden;perspective:900px}
+.g{position:absolute;inset:0;transform-style:preserve-3d}
+.ring{position:absolute;border-radius:50%;box-sizing:border-box}
+.ring i{position:absolute;inset:0;border-radius:50%;padding:var(--w);background:var(--c);-webkit-mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+.a{inset:42px;--w:9px;--c:conic-gradient(#ffe3ab,#f0a93f,#b8691a,#ffe3ab,#f0a93f,#b8691a,#ffe3ab)}
+.b{inset:80px;--w:8px;--c:conic-gradient(#ff7d66,#ffd0a0,#b77bff,#ff7d66)}
+.c{inset:114px;--w:7px;--c:conic-gradient(#6f9bff,#d3c8ff,#b77bff,#6f9bff)}
+.dot{position:absolute;left:50%;top:-6px;width:20px;height:20px;margin-left:-10px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#ffd58a 45%,#d98a2b)}
+.core{position:absolute;inset:165px;border-radius:50%;background:radial-gradient(circle at 34% 26%,#6b5a3a,#2a241a 42%,#0d0b07)}
+.spark{position:absolute;inset:186px}
+</style></head>
+<body><div id="orb" data-composition-id="orb" data-start="0" data-duration="6" data-width="480" data-height="480">
+<div class="g" id="rig"><div class="ring a" id="a"><i></i><div class="dot"></div></div><div class="ring b" id="b"><i></i></div><div class="ring c" id="c"><i></i></div></div>
+<div class="core"></div>
+<svg class="spark" viewBox="0 0 108 108"><path id="s" d="M54 6 L65 43 L102 54 L65 65 L54 102 L43 65 L6 54 L43 43Z" fill="#ffd58a" stroke="#ffd58a" stroke-width="5" stroke-linejoin="round"/></svg>
+</div>
+<script>
+window.__timelines=window.__timelines||{};
+const tl=gsap.timeline({paused:true}),E='none',I='sine.inOut';
+gsap.set('#rig',{rotationX:-14,rotationY:18});
+tl.fromTo('#a',{rotationX:62,rotationZ:0},{rotationX:422,rotationZ:360,duration:6,ease:E},0)
+  .fromTo('#b',{rotationY:35,rotationX:20},{rotationY:395,rotationX:20,duration:6,ease:E},0)
+  .fromTo('#c',{rotationX:20,rotationY:-40},{rotationX:-340,rotationY:-40,duration:6,ease:E},0)
+  .fromTo('#s',{scale:.82,rotation:0,transformOrigin:'50% 50%'},{scale:1.04,rotation:45,duration:3,ease:I},0)
+  .to('#s',{scale:.82,rotation:90,duration:3,ease:I},3);
+window.__timelines.orb=tl;
+</script></body></html>

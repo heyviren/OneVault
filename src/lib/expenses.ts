@@ -3,6 +3,7 @@ import { nextRenewal } from './dates';
 import type { DroppedNote } from './dropbox';
 import { cleanExpense, type ExpenseKind, type NewExpense } from './expenseData';
 import { parseCsv } from './importCsv';
+import { cleanSubscription, type NewSubscription } from './subscriptionData';
 import { addDays, addMonths, daysBetween } from './people';
 import { emptyEntry, type Entry, type MoneySettings, type RecordEntry, type VaultData } from './types';
 
@@ -128,8 +129,28 @@ export function possibleRepeats(all: ExpenseEntry[]): [ExpenseEntry, ExpenseEntr
   return all.flatMap((e): [ExpenseEntry, ExpenseEntry][] => { const twin = byId.get(e.fields.twin ?? ''); return twin ? [[twin, e]] : []; });
 }
 
+export function makeSubscription(x: NewSubscription, now = Date.now(), id: string = crypto.randomUUID(), from = ''): RecordEntry {
+  const fields: Record<string, string> = {};
+  for (const key of ['service', 'plan', 'price', 'cycle', 'account', 'website', 'renews'] as const) if (x[key]) fields[key] = x[key];
+  if (from) fields.from = from;
+  const notes = [x.note, from && `Added by ${from}.`].filter(Boolean).join('\n\n');
+  return { ...(emptyEntry('record') as RecordEntry), kind: 'subscription', id, title: x.name, notes, fields, createdAt: now, updatedAt: now };
+}
+
+/** Subscriptions sent again, or already saved by hand under the same name, are left out. */
+function newSubscriptions(incoming: RecordEntry[], entries: Entry[]): RecordEntry[] {
+  const names = (e: Entry) => (e.type === 'record' && e.kind === 'subscription' && !e.deletedAt ? [merchantKey(e.title), merchantKey(e.fields.service ?? '')].filter(Boolean) : []);
+  const known = new Set(entries.flatMap(names));
+  return incoming.filter((e) => {
+    const key = merchantKey(e.title);
+    if (!key || known.has(key)) return false;
+    known.add(key);
+    return true;
+  });
+}
+
 /**
- * Put what assistants delivered into the vault: expenses as expenses, anything else as notes. Ids come from
+ * Put what assistants delivered into the vault: expenses as expenses, subscriptions as subscriptions, anything else as notes. Ids come from
  * the delivery, so two devices collecting it at once end up with one copy. A delivery whose first expense was
  * left out gets a tombstone, which marks it as collected.
  */
@@ -137,6 +158,17 @@ export function receiveDrops(data: VaultData, drops: { id: string; note: Dropped
   let next = data;
   for (const { id, note } of drops) {
     if (id in next.deleted || next.entries.some((e) => e.id === id)) continue;
+    if (Array.isArray(note?.subscriptions)) {
+      const from = String(note.from ?? '').slice(0, 60) || 'Assistant';
+      const made = note.subscriptions.slice(0, 50).flatMap((x, i) => {
+        const clean = cleanSubscription(x);
+        return clean ? [makeSubscription(clean, now, i ? `${id}-${i}` : id, from)] : [];
+      });
+      const added = newSubscriptions(made, next.entries);
+      if (added.length && vaultFull(next.entries, added)) continue; // stays on the server until there is room
+      next = { ...next, entries: [...next.entries, ...added], ...(!added.some((e) => e.id === id) && { deleted: { ...next.deleted, [id]: now } }) };
+      continue;
+    }
     if (!Array.isArray(note?.expenses)) {
       next = { ...next, entries: [...next.entries, entryFromDrop(id, note, now)] };
       continue;

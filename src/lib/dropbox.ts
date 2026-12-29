@@ -19,6 +19,8 @@ export interface DroppedNote {
   from: string;
   /** Set when an assistant sent expenses. Checked before use; the title and body say the same for older versions of the app. */
   expenses?: unknown[];
+  /** Set when an assistant sent subscriptions. Checked before use, like expenses. */
+  subscriptions?: unknown[];
 }
 
 const CURVE = { name: 'ECDH', namedCurve: 'P-256' };
